@@ -288,8 +288,9 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
   const busy = Boolean(status?.job?.running);
   const loggedIn = Boolean(status?.sessionSavedAt);
   const googleConnected = Boolean(status?.googleConnectedAt || status?.googleServiceAccount);
-  // A linked sheet counts once Google is connected; it is downloaded at check time.
-  const hasSheet = Boolean((status?.googleSheetUrl && googleConnected) || (!status?.googleSheetUrl && status?.sheet));
+  // A linked sheet counts once Google is connected (it is downloaded at check
+  // time); an uploaded copy counts too, and is used until Google is set up.
+  const hasSheet = Boolean((status?.googleSheetUrl && googleConnected) || status?.sheet);
   const [sheetLink, setSheetLink] = useState('');
   const [editingLink, setEditingLink] = useState(false);
 
