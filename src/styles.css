@@ -132,3 +132,5 @@ label.link.disabled, .link:disabled { opacity: 0.45; pointer-events: none; }
 .sign-in h1 { margin-bottom: 0; }
 .push-hint { margin: 4px 0 8px; }
 .command { display: block; padding: 6px 10px; margin-top: 4px; font-size: 13px; overflow-x: auto; white-space: nowrap; }
+.login-form { display: grid; gap: 8px; max-width: 360px; }
+.login-form p { margin: 0; }

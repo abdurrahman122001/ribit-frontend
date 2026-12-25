@@ -76,7 +76,7 @@ export default function App() {
         <div>
           <h1>Ribit Campaign Checker</h1>
           <p className="muted">Checks that every campaign in Ribit matches your sheet. Read-only: it never changes a campaign.</p>
-          {status && !status.interactiveLogin && (
+          {status?.passwordRequired && (
             <button className="link small" onClick={() => { setToken(''); setNeedSignIn(true); }}>Sign out</button>
           )}
         </div>
@@ -171,19 +171,63 @@ function Progress({ job }: { job: NonNullable<Status['job']> }) {
 }
 
 /**
- * On a deployed server, logins happen on the user's own computer: this
- * command opens a browser there and sends the session to the server.
+ * Ribit login on a deployed server: the server types these into Ribit's own
+ * login page in an invisible browser. The password is not stored.
  */
-function PushSessionHint({ kind, again }: { kind: 'ribit' | 'google'; again: boolean }) {
-  const command = `npm run push-session -- ${kind}`;
+function RibitLoginForm({ again, disabled, onLoggedIn }: { again: boolean; disabled: boolean; onLoggedIn: () => void }) {
+  const [open, setOpen] = useState(!again);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [needsCode, setNeedsCode] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  if (!open) {
+    return <button className="button secondary" disabled={disabled} onClick={() => setOpen(true)}>Log in again</button>;
+  }
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setMessage(needsCode ? 'Checking the code…' : 'Logging in to Ribit… (this takes about 20 seconds)');
+    try {
+      const result = needsCode ? await api.ribitCode(code) : await api.ribitLogin(email, password);
+      if (result.status === 'needs-code') {
+        setNeedsCode(true);
+        setMessage(result.message ?? 'Enter the verification code Ribit sent you.');
+      } else {
+        setPassword('');
+        setCode('');
+        setNeedsCode(false);
+        setOpen(false);
+        setMessage('');
+        onLoggedIn();
+      }
+    } catch (error) {
+      setNeedsCode(false);
+      setMessage((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="push-hint">
-      <p className="muted small">
-        {again ? 'To log in again' : kind === 'ribit' ? 'To log in' : 'To connect Google'}, run this on your computer in the <code>backend</code> folder.
-        A browser opens there; {kind === 'ribit' ? 'log in to Ribit' : 'sign in to Google'} and it is sent here automatically:
-      </p>
-      <code className="command">{command}</code>
-    </div>
+    <form className="login-form" onSubmit={submit}>
+      {needsCode ? (
+        <input className="input" inputMode="numeric" autoComplete="one-time-code" placeholder="Verification code" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+      ) : (
+        <>
+          <input className="input" type="email" autoComplete="username" placeholder="Ribit email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input className="input" type="password" autoComplete="current-password" placeholder="Ribit password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </>
+      )}
+      <button className="button" type="submit" disabled={disabled || busy || (needsCode ? !code.trim() : !email.trim() || !password)}>
+        {busy ? 'Please wait…' : needsCode ? 'Verify' : 'Log in to Ribit'}
+      </button>
+      {message && <p className="muted small">{message}</p>}
+      <p className="muted small">Your password is only used to log in to Ribit; it is not saved.</p>
+    </form>
   );
 }
 
@@ -243,7 +287,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
   const campaigns = useMemo(() => groupByCampaign(rows), [rows]);
   const busy = Boolean(status?.job?.running);
   const loggedIn = Boolean(status?.sessionSavedAt);
-  const googleConnected = Boolean(status?.googleConnectedAt);
+  const googleConnected = Boolean(status?.googleConnectedAt || status?.googleServiceAccount);
   // A linked sheet counts once Google is connected; it is downloaded at check time.
   const hasSheet = Boolean((status?.googleSheetUrl && googleConnected) || (!status?.googleSheetUrl && status?.sheet));
   const [sheetLink, setSheetLink] = useState('');
@@ -326,7 +370,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
             <h2>Ribit login</h2>
             <p className="muted">{loggedIn ? `Logged in ${formatTime(status?.sessionSavedAt)}.` : 'Log in once; you type your password into Ribit only.'}</p>
             {status?.interactiveLogin === false ? (
-              <PushSessionHint kind="ribit" again={loggedIn} />
+              <RibitLoginForm again={loggedIn} disabled={busy} onLoggedIn={onChange} />
             ) : (
               <button className={loggedIn ? 'button secondary' : 'button'} disabled={busy} onClick={login}>
                 {loggedIn ? 'Log in again' : 'Log in to Ribit'}
@@ -346,7 +390,15 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                     : 'Linked. Connect the Google account that can open this sheet.'}
                 </p>
                 <p className="sheet-link"><a href={status.googleSheetUrl} target="_blank" rel="noreferrer">{status.googleSheetUrl}</a></p>
-                {status.interactiveLogin === false && <PushSessionHint kind="google" again={googleConnected} />}
+                {status.interactiveLogin === false && (
+                  status.googleServiceAccount ? (
+                    <p className="muted small">
+                      In Google Sheets, click <strong>Share</strong> and add <code>{status.googleServiceAccount}</code> as a <strong>Viewer</strong>. That is all the server needs to read it.
+                    </p>
+                  ) : !googleConnected && (
+                    <p className="muted small">Google access is not set up on the server yet, so the sheet cannot be read from the link. Until it is, upload the .xlsx below.</p>
+                  )
+                )}
                 <div className="row">
                   {status.interactiveLogin !== false && (
                     <button className={googleConnected ? 'button secondary' : 'button'} disabled={busy} onClick={connectGoogle}>

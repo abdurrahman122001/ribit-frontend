@@ -37,8 +37,12 @@ export interface Job {
 }
 
 export interface Status {
-  /** False on a deployed server: logins are sent with "npm run push-session". */
+  /** False on a deployed server: Ribit is logged in through the app's form. */
   interactiveLogin: boolean;
+  /** True when the server asks for an app password. */
+  passwordRequired?: boolean;
+  /** Google service account the sheet must be shared with (deployed server). */
+  googleServiceAccount?: string | null;
   googleSheetUrl: string | null;
   googleConnectedAt: string | null;
   sessionSavedAt: string | null;
@@ -157,6 +161,8 @@ export const api = {
   inspect: (url: string) => request<InspectResult>('/api/inspect', { method: 'POST', body: JSON.stringify({ url }) }),
   check: (name?: string) => request<Job>('/api/check', { method: 'POST', body: JSON.stringify({ name }) }),
   login: () => request<Job>('/api/login', { method: 'POST', body: '{}' }),
+  ribitLogin: (email: string, password: string) => request<{ status: 'logged-in' | 'needs-code'; message?: string; checking?: boolean }>('/api/ribit-login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  ribitCode: (code: string) => request<{ status: 'logged-in' | 'needs-code'; message?: string; checking?: boolean }>('/api/ribit-login/code', { method: 'POST', body: JSON.stringify({ code }) }),
   saveGoogleSheet: (url: string) => request<{ googleSheetUrl: string | null; checking: boolean }>('/api/google-sheet', { method: 'PUT', body: JSON.stringify({ url }) }),
   connectGoogle: () => request<Job>('/api/google-connect', { method: 'POST', body: '{}' })
 };
