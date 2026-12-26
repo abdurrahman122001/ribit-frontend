@@ -286,7 +286,9 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
 
   const campaigns = useMemo(() => groupByCampaign(rows), [rows]);
   const busy = Boolean(status?.job?.running);
-  const loggedIn = Boolean(status?.sessionSavedAt);
+  // Ribit ends idle logins; an expired login counts as logged out.
+  const loginExpired = status?.ribitLogin?.state === 'expired';
+  const loggedIn = Boolean(status?.sessionSavedAt) && !loginExpired;
   const googleConnected = Boolean(status?.googleConnectedAt || status?.googleServiceAccount);
   // A linked sheet counts once Google is connected (it is downloaded at check
   // time); an uploaded copy counts too, and is used until Google is set up.
@@ -369,7 +371,11 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
           <span className="step-mark" aria-hidden>{loggedIn ? '✓' : '1'}</span>
           <div>
             <h2>Ribit login</h2>
-            <p className="muted">{loggedIn ? `Logged in ${formatTime(status?.sessionSavedAt)}.` : 'Log in once; you type your password into Ribit only.'}</p>
+            <p className={loginExpired ? 'error-text' : 'muted'}>
+              {loginExpired
+                ? 'Your Ribit login has expired. Log in again; automatic checks are paused until you do.'
+                : loggedIn ? `Logged in ${formatTime(status?.sessionSavedAt)}.` : 'Log in once; you type your password into Ribit only.'}
+            </p>
             {status?.interactiveLogin === false ? (
               <RibitLoginForm again={loggedIn} disabled={busy} onLoggedIn={onChange} />
             ) : (

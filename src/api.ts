@@ -46,6 +46,8 @@ export interface Status {
   googleSheetUrl: string | null;
   googleConnectedAt: string | null;
   sessionSavedAt: string | null;
+  /** 'expired' once Ribit has ended the saved login (deployed server). */
+  ribitLogin?: { state: 'ok' | 'expired' | 'unknown'; checkedAt: string | null };
   sheet: { file: string; worksheet?: string; columns: string[]; rowCount: number } | null;
   sheetError: string | null;
   sheetUpdatedAt: string | null;
