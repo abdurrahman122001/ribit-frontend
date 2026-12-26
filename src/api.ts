@@ -91,7 +91,8 @@ export interface InspectResult {
   blockedRequests: string[];
 }
 
-export type ReportStatus = 'OK' | 'WRONG' | 'FIELD NOT FOUND' | 'ERROR';
+// INFO: a sheet item with no matching Ribit field, listed but not compared.
+export type ReportStatus = 'OK' | 'WRONG' | 'FIELD NOT FOUND' | 'ERROR' | 'INFO';
 
 export interface ReportRow {
   Campaign: string;

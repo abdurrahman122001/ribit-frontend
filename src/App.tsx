@@ -16,7 +16,7 @@ import {
 
 type View = 'home' | 'report' | 'mapping';
 
-const STATUSES: ReportStatus[] = ['OK', 'WRONG', 'FIELD NOT FOUND', 'ERROR'];
+const STATUSES: ReportStatus[] = ['OK', 'WRONG', 'FIELD NOT FOUND', 'ERROR', 'INFO'];
 const FIELD_TYPES: FieldType[] = ['text', 'number', 'date', 'boolean'];
 const DATE_ORDERS: { value: DateOrder; label: string }[] = [
   { value: 'MDY', label: 'Month/Day/Year (03/04/2026 = Mar 4)' },
@@ -295,7 +295,8 @@ const RESULT_LABEL: Record<ReportStatus, string> = {
   OK: 'Correct',
   WRONG: 'Wrong',
   'FIELD NOT FOUND': 'Not in Ribit',
-  ERROR: 'Error'
+  ERROR: 'Error',
+  INFO: 'Sheet only'
 };
 
 function HomeView({ status, onChange, onShowAll }: { status: Status | null; onChange: () => void; onShowAll: () => void }) {
@@ -509,14 +510,15 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                       <p className="ribit-open"><a href={campaign.ribit.url} target="_blank" rel="noreferrer">Open this campaign in Ribit</a></p>
                     )}
                     {expanded && [
-                      { title: 'Setup fields', rows: campaign.rows.filter((row) => !isMessageRow(row)) },
-                      { title: 'Messages & offers', rows: campaign.rows.filter(isMessageRow) }
+                      { title: 'Setup fields', rows: campaign.rows.filter((row) => row.Status !== 'INFO' && !isMessageRow(row)), info: false },
+                      { title: 'Messages & offers', rows: campaign.rows.filter((row) => row.Status !== 'INFO' && isMessageRow(row)), info: false },
+                      { title: 'Other sheet details (no matching field in Ribit, not compared)', rows: campaign.rows.filter((row) => row.Status === 'INFO'), info: true }
                     ].filter((group) => group.rows.length).map((group) => {
-                      const problems = group.rows.filter((row) => row.Status !== 'OK').length;
+                      const problems = group.rows.filter((row) => row.Status !== 'OK' && row.Status !== 'INFO').length;
                       return (
                         <div key={group.title} className="table-wrap">
                           <h3 className="group-title">
-                            {group.title} <span className={problems ? 'error-text small' : 'ok-text small'}>{problems ? `${problems} to fix` : 'all correct'}</span>
+                            {group.title} {!group.info && <span className={problems ? 'error-text small' : 'ok-text small'}>{problems ? `${problems} to fix` : 'all correct'}</span>}
                           </h3>
                           <table>
                             <thead>
