@@ -502,6 +502,11 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                 );
               })}
             </div>
+            {status?.skipped && status.skipped.length > 0 && (
+              <p className="muted small">
+                Not checked, because Ribit has no campaign for {status.skipped.length > 1 ? 'them' : 'it'}: {status.skipped.map((entry) => entry.name).join(', ')}.
+              </p>
+            )}
             <p className="hint">
               "Not in Ribit" means the field was not found on the Ribit campaign page, so it was not compared. Fields left blank in the sheet are not compared.
               To compare it anyway, link it to a field in <strong>Field mapping</strong>. <button className="link" onClick={onShowAll}>See every field in one table</button>

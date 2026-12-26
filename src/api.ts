@@ -51,6 +51,8 @@ export interface Status {
   sheetUpdatedAt: string | null;
   mappingProblems: string[];
   reportUpdatedAt: string | null;
+  /** Sheet tabs with no campaign in Ribit: not checked. */
+  skipped?: { name: string; reason: string }[];
   job: Job | null;
 }
 
