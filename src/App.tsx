@@ -231,6 +231,30 @@ function RibitLoginForm({ again, disabled, onLoggedIn }: { again: boolean; disab
   );
 }
 
+/** Rows from the message checks (offers, taglines, figures, SMS, scripts, event dates). */
+function isMessageRow(row: ReportRow): boolean {
+  return /^(Offer|Tagline|Figure only in|SMS Day|Voice message|Email$|Event date)/.test(row.Field);
+}
+
+/** Long message texts are shortened, with a button to show them in full. */
+function LongText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  if (!text) return <span className="muted">(empty)</span>;
+  if (text.length <= 160 || open) {
+    return (
+      <>
+        {text}
+        {open && <button className="link small" onClick={() => setOpen(false)}> show less</button>}
+      </>
+    );
+  }
+  return (
+    <>
+      {text.slice(0, 150)}… <button className="link small" onClick={() => setOpen(true)}>show all</button>
+    </>
+  );
+}
+
 interface CampaignResult {
   name: string;
   /** The Ribit campaign a build-sheet tab was compared with. */
@@ -484,26 +508,35 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                     {expanded && campaign.ribit?.url && (
                       <p className="ribit-open"><a href={campaign.ribit.url} target="_blank" rel="noreferrer">Open this campaign in Ribit</a></p>
                     )}
-                    {expanded && (
-                      <div className="table-wrap">
-                        <table>
-                          <thead>
-                            <tr><th>Sheet column</th><th>In the sheet</th><th>In Ribit</th><th>Result</th><th>Details</th></tr>
-                          </thead>
-                          <tbody>
-                            {campaign.rows.map((row, i) => (
-                              <tr key={i} className={row.Status === 'WRONG' || row.Status === 'ERROR' ? 'problem' : ''}>
-                                <td>{row.Field || '—'}</td>
-                                <td className="value">{row['Sheet value'] || <span className="muted">(empty)</span>}</td>
-                                <td className="value">{row.Status === 'FIELD NOT FOUND' ? <span className="muted">—</span> : row['Ribit value'] || <span className="muted">(empty)</span>}</td>
-                                <td><span className={statusClass(row.Status)}>{RESULT_LABEL[row.Status] ?? row.Status}</span></td>
-                                <td className="muted small">{row.Note}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
+                    {expanded && [
+                      { title: 'Setup fields', rows: campaign.rows.filter((row) => !isMessageRow(row)) },
+                      { title: 'Messages & offers', rows: campaign.rows.filter(isMessageRow) }
+                    ].filter((group) => group.rows.length).map((group) => {
+                      const problems = group.rows.filter((row) => row.Status !== 'OK').length;
+                      return (
+                        <div key={group.title} className="table-wrap">
+                          <h3 className="group-title">
+                            {group.title} <span className={problems ? 'error-text small' : 'ok-text small'}>{problems ? `${problems} to fix` : 'all correct'}</span>
+                          </h3>
+                          <table>
+                            <thead>
+                              <tr><th>Item</th><th>In the sheet</th><th>In Ribit</th><th>Result</th><th>Details</th></tr>
+                            </thead>
+                            <tbody>
+                              {group.rows.map((row, i) => (
+                                <tr key={i} className={row.Status === 'WRONG' || row.Status === 'ERROR' ? 'problem' : ''}>
+                                  <td>{row.Field || '—'}</td>
+                                  <td className="value"><LongText text={row['Sheet value']} /></td>
+                                  <td className="value">{row.Status === 'FIELD NOT FOUND' ? <span className="muted">—</span> : <LongText text={row['Ribit value']} />}</td>
+                                  <td><span className={statusClass(row.Status)}>{RESULT_LABEL[row.Status] ?? row.Status}</span></td>
+                                  <td className="muted small">{row.Note}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })}
                   </div>
                 );
               })}
