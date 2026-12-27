@@ -16,7 +16,11 @@ import {
 
 type View = 'home' | 'report' | 'mapping';
 
-const STATUSES: ReportStatus[] = ['OK', 'WRONG', 'FIELD NOT FOUND', 'ERROR', 'INFO'];
+// Sheet items with no matching Ribit field ("Other sheet details"): hidden for
+// now. The backend still reports them; set to true to show them again.
+const SHOW_SHEET_ONLY = false;
+
+const STATUSES: ReportStatus[] = SHOW_SHEET_ONLY ? ['OK', 'WRONG', 'FIELD NOT FOUND', 'ERROR', 'INFO'] : ['OK', 'WRONG', 'FIELD NOT FOUND', 'ERROR'];
 const FIELD_TYPES: FieldType[] = ['text', 'number', 'date', 'boolean'];
 const DATE_ORDERS: { value: DateOrder; label: string }[] = [
   { value: 'MDY', label: 'Month/Day/Year (03/04/2026 = Mar 4)' },
@@ -512,7 +516,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                     {expanded && [
                       { title: 'Setup fields', rows: campaign.rows.filter((row) => row.Status !== 'INFO' && !isMessageRow(row)), info: false },
                       { title: 'Messages & offers', rows: campaign.rows.filter((row) => row.Status !== 'INFO' && isMessageRow(row)), info: false },
-                      { title: 'Other sheet details (no matching field in Ribit, not compared)', rows: campaign.rows.filter((row) => row.Status === 'INFO'), info: true }
+                      { title: 'Other sheet details (no matching field in Ribit, not compared)', rows: SHOW_SHEET_ONLY ? campaign.rows.filter((row) => row.Status === 'INFO') : [], info: true }
                     ].filter((group) => group.rows.length).map((group) => {
                       const problems = group.rows.filter((row) => row.Status !== 'OK' && row.Status !== 'INFO').length;
                       return (
