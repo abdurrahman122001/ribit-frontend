@@ -92,7 +92,8 @@ export interface InspectResult {
 }
 
 // INFO: a sheet item with no matching Ribit field, listed but not compared.
-export type ReportStatus = 'OK' | 'WRONG' | 'FIELD NOT FOUND' | 'NOT IN SHEET' | 'ERROR' | 'INFO';
+// NOT CONFIRMED: Ribit has it but the build sheet does not (not wrong; can be confirmed).
+export type ReportStatus = 'OK' | 'WRONG' | 'FIELD NOT FOUND' | 'NOT CONFIRMED' | 'CONFIRMED' | 'ERROR' | 'INFO';
 
 export interface ReportRow {
   Campaign: string;
@@ -166,6 +167,10 @@ export const api = {
   inspect: (url: string) => request<InspectResult>('/api/inspect', { method: 'POST', body: JSON.stringify({ url }) }),
   check: (name?: string) => request<Job>('/api/check', { method: 'POST', body: JSON.stringify({ name }) }),
   login: () => request<Job>('/api/login', { method: 'POST', body: '{}' }),
+  confirm: (item: { campaign: string; campaignUrl: string; field: string; ribitValue: string; source: string; note: string }) =>
+    request<{ confirmed: boolean }>('/api/confirm', { method: 'POST', body: JSON.stringify(item) }),
+  unconfirm: (item: { campaignUrl: string; field: string; ribitValue: string }) =>
+    request<{ confirmed: boolean }>('/api/unconfirm', { method: 'POST', body: JSON.stringify(item) }),
   ribitLogin: (email: string, password: string) => request<{ status: 'logged-in' | 'needs-code'; message?: string; checking?: boolean }>('/api/ribit-login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   ribitCode: (code: string) => request<{ status: 'logged-in' | 'needs-code'; message?: string; checking?: boolean }>('/api/ribit-login/code', { method: 'POST', body: JSON.stringify({ code }) }),
   saveGoogleSheet: (url: string) => request<{ googleSheetUrl: string | null; checking: boolean }>('/api/google-sheet', { method: 'PUT', body: JSON.stringify({ url }) }),

@@ -136,4 +136,9 @@ label.link.disabled, .link:disabled { opacity: 0.45; pointer-events: none; }
 .login-form p { margin: 0; }
 .group-title { font-size: 13px; margin: 0; padding: 10px 12px 4px; display: flex; gap: 8px; align-items: baseline; }
 .pill-info { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
-.pill-not-in-sheet { background: var(--missing-bg); color: var(--missing-text); }
+.pill-not-confirmed { background: var(--missing-bg); color: var(--missing-text); }
+.pill-confirmed { background: var(--ok-bg); color: var(--ok-text); }
+.confirm-button { margin-top: 6px; }
+.confirm-form { display: grid; gap: 6px; margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); max-width: 380px; }
+.confirm-option { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; }
+.confirm-form .row { margin: 0; }

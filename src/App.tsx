@@ -235,6 +235,62 @@ function RibitLoginForm({ again, disabled, onLoggedIn }: { again: boolean; disab
   );
 }
 
+const CONFIRM_SOURCES: { value: string; label: string }[] = [
+  { value: 'dealer', label: 'The dealer sent or approved it (email, call, meeting)' },
+  { value: 'ribit', label: 'Written by the Ribit team and approved by the dealer' },
+  { value: 'template', label: "From the dealer's own template or brand guidelines" },
+  { value: 'other', label: 'Other (say where)' }
+];
+
+/**
+ * Confirms an item Ribit has but the build sheet does not, asking where the
+ * dealer got it. The answer is saved on the server; "Undo" removes it.
+ */
+function ConfirmControl({ row, onDone }: { row: ReportRow; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [source, setSource] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const item = { campaign: row.Campaign, campaignUrl: row['Ribit link'] ?? '', field: row.Field, ribitValue: row['Ribit value'] };
+
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      setOpen(false);
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (row.Status === 'CONFIRMED') {
+    return <div><button className="link small" disabled={busy} onClick={() => run(() => api.unconfirm(item))}>Undo confirmation</button></div>;
+  }
+  if (!open) return <div><button className="button secondary small confirm-button" onClick={() => setOpen(true)}>Confirm…</button></div>;
+  return (
+    <form className="confirm-form" onSubmit={(e) => { e.preventDefault(); void run(() => api.confirm({ ...item, source, note })); }}>
+      <strong>Where did the dealer get this from?</strong>
+      {CONFIRM_SOURCES.map((option) => (
+        <label key={option.value} className="confirm-option">
+          <input type="radio" name={`source-${row.Campaign}-${row.Field}`} value={option.value} checked={source === option.value} onChange={() => setSource(option.value)} />
+          {option.label}
+        </label>
+      ))}
+      <input className="input" placeholder={source === 'other' ? 'Where did it come from? (required)' : 'Note (optional), e.g. approved by email on 3 Dec'} value={note} onChange={(e) => setNote(e.target.value)} />
+      <div className="row">
+        <button className="button small" type="submit" disabled={busy || !source || (source === 'other' && !note.trim())}>{busy ? 'Saving…' : 'Confirm'}</button>
+        <button className="link small" type="button" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+      {error && <p className="error-text">{error}</p>}
+    </form>
+  );
+}
+
 /** Rows from the message checks (offers, taglines, figures, SMS, scripts, event dates). */
 function isMessageRow(row: ReportRow): boolean {
   return /^(Offer|Tagline|Figure only in|SMS Day|SMS messages|Voice message|Email$|Email subject|Email body|Branding|Event date)/.test(row.Field);
@@ -263,8 +319,8 @@ interface CampaignResult {
   name: string;
   /** The build sheet tab this Ribit campaign was compared with, and the campaign's Ribit link. */
   ribit?: { tab: string; url: string };
-  /** Values set in Ribit that the sheet leaves blank. */
-  notInSheet: number;
+  /** Items Ribit has that the build sheet does not: not confirmed yet. */
+  notConfirmed: number;
   rows: ReportRow[];
   wrong: number;
   ok: number;
@@ -277,24 +333,25 @@ function groupByCampaign(rows: ReportRow[]): CampaignResult[] {
   for (const row of rows) {
     let result = byName.get(row.Campaign);
     if (!result) {
-      result = { name: row.Campaign, rows: [], wrong: 0, ok: 0, notInRibit: [], errors: [], notInSheet: 0 };
+      result = { name: row.Campaign, rows: [], wrong: 0, ok: 0, notInRibit: [], errors: [], notConfirmed: 0 };
       byName.set(row.Campaign, result);
     }
     if (!result.ribit && (row['Sheet tab'] !== undefined || row['Ribit link'])) result.ribit = { tab: row['Sheet tab'] ?? '', url: row['Ribit link'] ?? '' };
     result.rows.push(row);
     if (row.Status === 'WRONG') result.wrong += 1;
-    if (row.Status === 'OK') result.ok += 1;
+    if (row.Status === 'OK' || row.Status === 'CONFIRMED') result.ok += 1;
     if (row.Status === 'FIELD NOT FOUND') result.notInRibit.push(row);
     if (row.Status === 'ERROR') result.errors.push(row);
-    if (row.Status === 'NOT IN SHEET') result.notInSheet += 1;
+    if (row.Status === 'NOT CONFIRMED') result.notConfirmed += 1;
   }
   return [...byName.values()];
 }
 
 function verdictOf(result: CampaignResult): { label: string; className: string } {
   if (result.errors.length) return { label: 'Could not check', className: 'verdict verdict-error' };
-  const toFix = result.wrong + result.notInSheet;
-  if (toFix) return { label: `${toFix} to fix`, className: 'verdict verdict-wrong' };
+  if (result.wrong) return { label: `${result.wrong} to fix`, className: 'verdict verdict-wrong' };
+  // Not wrong, but the sheet cannot confirm it: someone has to say where it came from.
+  if (result.notConfirmed) return { label: `${result.notConfirmed} not confirmed yet`, className: 'verdict verdict-missing' };
   if (!result.ok) return { label: 'Nothing to compare', className: 'verdict verdict-missing' };
   return { label: 'All correct', className: 'verdict verdict-ok' };
 }
@@ -303,7 +360,8 @@ const RESULT_LABEL: Record<ReportStatus, string> = {
   OK: 'Correct',
   WRONG: 'Wrong',
   'FIELD NOT FOUND': 'Not in Ribit',
-  'NOT IN SHEET': 'Not in sheet',
+  'NOT CONFIRMED': 'Not confirmed yet',
+  CONFIRMED: 'Confirmed',
   ERROR: 'Error',
   INFO: 'Sheet only'
 };
@@ -394,7 +452,8 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
   };
 
   const correct = campaigns.filter((c) => verdictOf(c).label === 'All correct').length;
-  const wrong = campaigns.filter((c) => !c.errors.length && (c.wrong || c.notInSheet)).length;
+  const wrong = campaigns.filter((c) => !c.errors.length && c.wrong).length;
+  const unconfirmed = campaigns.filter((c) => !c.errors.length && c.notConfirmed).length;
   const failed = campaigns.filter((c) => c.errors.length).length;
   const shown = showCorrect ? campaigns : campaigns.filter((c) => verdictOf(c).label !== 'All correct');
 
@@ -490,6 +549,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
               <div className="tile on static"><span className="muted">Campaigns</span><strong>{campaigns.length}</strong></div>
               <div className="tile on static"><span className="pill pill-ok">All correct</span><strong>{correct}</strong></div>
               <div className="tile on static"><span className="pill pill-wrong">Need fixing</span><strong>{wrong}</strong></div>
+              <div className="tile on static"><span className="pill pill-not-confirmed">Not confirmed yet</span><strong>{unconfirmed}</strong></div>
               <div className="tile on static"><span className="pill pill-error">Could not check</span><strong>{failed}</strong></div>
             </div>
             {correct > 0 && (
@@ -540,7 +600,10 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                                   <td className="value"><LongText text={row['Sheet value']} /></td>
                                   <td className="value">{row.Status === 'FIELD NOT FOUND' ? <span className="muted">—</span> : <LongText text={row['Ribit value']} />}</td>
                                   <td><span className={statusClass(row.Status)}>{RESULT_LABEL[row.Status] ?? row.Status}</span></td>
-                                  <td className="muted small">{row.Note}</td>
+                                  <td className="muted small">
+                                    {row.Note}
+                                    {(row.Status === 'NOT CONFIRMED' || row.Status === 'CONFIRMED') && row['Ribit link'] && <ConfirmControl row={row} onDone={onChange} />}
+                                  </td>
                                 </tr>
                               ))}
                             </tbody>
@@ -553,7 +616,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
               })}
             </div>
             <p className="hint">
-              Ribit is the source of truth: every campaign in Ribit is checked against its build sheet tab. "Not in sheet" means Ribit has a value the sheet leaves blank; "Not in Ribit" means the field is not on the Ribit campaign page.
+              Ribit is the source of truth: every campaign in Ribit is checked against its build sheet tab. "Not confirmed yet" means Ribit has it but the build sheet does not, so it cannot be checked: use "Confirm…" to say where the dealer got it. "Not in Ribit" means the field is not on the Ribit campaign page.
               To compare it anyway, link it to a field in <strong>Field mapping</strong>. <button className="link" onClick={onShowAll}>See every field in one table</button>
             </p>
           </>
