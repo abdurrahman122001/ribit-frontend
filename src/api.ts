@@ -92,12 +92,12 @@ export interface InspectResult {
 }
 
 // INFO: a sheet item with no matching Ribit field, listed but not compared.
-export type ReportStatus = 'OK' | 'WRONG' | 'FIELD NOT FOUND' | 'ERROR' | 'INFO';
+export type ReportStatus = 'OK' | 'WRONG' | 'FIELD NOT FOUND' | 'NOT IN SHEET' | 'ERROR' | 'INFO';
 
 export interface ReportRow {
   Campaign: string;
-  /** Build sheets: the Ribit campaign the tab was compared with, and its link. */
-  'Ribit campaign'?: string;
+  /** Build sheets: the tab the Ribit campaign was compared with, and the campaign's Ribit link. */
+  'Sheet tab'?: string;
   'Ribit link'?: string;
   Field: string;
   'Sheet value': string;

@@ -136,3 +136,4 @@ label.link.disabled, .link:disabled { opacity: 0.45; pointer-events: none; }
 .login-form p { margin: 0; }
 .group-title { font-size: 13px; margin: 0; padding: 10px 12px 4px; display: flex; gap: 8px; align-items: baseline; }
 .pill-info { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+.pill-not-in-sheet { background: var(--missing-bg); color: var(--missing-text); }

@@ -237,7 +237,7 @@ function RibitLoginForm({ again, disabled, onLoggedIn }: { again: boolean; disab
 
 /** Rows from the message checks (offers, taglines, figures, SMS, scripts, event dates). */
 function isMessageRow(row: ReportRow): boolean {
-  return /^(Offer|Tagline|Figure only in|SMS Day|Voice message|Email$|Event date)/.test(row.Field);
+  return /^(Offer|Tagline|Figure only in|SMS Day|SMS messages|Voice message|Email$|Email subject|Email body|Branding|Event date)/.test(row.Field);
 }
 
 /** Long message texts are shortened, with a button to show them in full. */
@@ -261,8 +261,10 @@ function LongText({ text }: { text: string }) {
 
 interface CampaignResult {
   name: string;
-  /** The Ribit campaign a build-sheet tab was compared with. */
-  ribit?: { title: string; url: string };
+  /** The build sheet tab this Ribit campaign was compared with, and the campaign's Ribit link. */
+  ribit?: { tab: string; url: string };
+  /** Values set in Ribit that the sheet leaves blank. */
+  notInSheet: number;
   rows: ReportRow[];
   wrong: number;
   ok: number;
@@ -275,22 +277,24 @@ function groupByCampaign(rows: ReportRow[]): CampaignResult[] {
   for (const row of rows) {
     let result = byName.get(row.Campaign);
     if (!result) {
-      result = { name: row.Campaign, rows: [], wrong: 0, ok: 0, notInRibit: [], errors: [] };
+      result = { name: row.Campaign, rows: [], wrong: 0, ok: 0, notInRibit: [], errors: [], notInSheet: 0 };
       byName.set(row.Campaign, result);
     }
-    if (row['Ribit campaign'] && !result.ribit) result.ribit = { title: row['Ribit campaign'], url: row['Ribit link'] ?? '' };
+    if (!result.ribit && (row['Sheet tab'] !== undefined || row['Ribit link'])) result.ribit = { tab: row['Sheet tab'] ?? '', url: row['Ribit link'] ?? '' };
     result.rows.push(row);
     if (row.Status === 'WRONG') result.wrong += 1;
     if (row.Status === 'OK') result.ok += 1;
     if (row.Status === 'FIELD NOT FOUND') result.notInRibit.push(row);
     if (row.Status === 'ERROR') result.errors.push(row);
+    if (row.Status === 'NOT IN SHEET') result.notInSheet += 1;
   }
   return [...byName.values()];
 }
 
 function verdictOf(result: CampaignResult): { label: string; className: string } {
   if (result.errors.length) return { label: 'Could not check', className: 'verdict verdict-error' };
-  if (result.wrong) return { label: `${result.wrong} wrong`, className: 'verdict verdict-wrong' };
+  const toFix = result.wrong + result.notInSheet;
+  if (toFix) return { label: `${toFix} to fix`, className: 'verdict verdict-wrong' };
   if (!result.ok) return { label: 'Nothing to compare', className: 'verdict verdict-missing' };
   return { label: 'All correct', className: 'verdict verdict-ok' };
 }
@@ -299,6 +303,7 @@ const RESULT_LABEL: Record<ReportStatus, string> = {
   OK: 'Correct',
   WRONG: 'Wrong',
   'FIELD NOT FOUND': 'Not in Ribit',
+  'NOT IN SHEET': 'Not in sheet',
   ERROR: 'Error',
   INFO: 'Sheet only'
 };
@@ -389,7 +394,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
   };
 
   const correct = campaigns.filter((c) => verdictOf(c).label === 'All correct').length;
-  const wrong = campaigns.filter((c) => !c.errors.length && c.wrong).length;
+  const wrong = campaigns.filter((c) => !c.errors.length && (c.wrong || c.notInSheet)).length;
   const failed = campaigns.filter((c) => c.errors.length).length;
   const shown = showCorrect ? campaigns : campaigns.filter((c) => verdictOf(c).label !== 'All correct');
 
@@ -484,7 +489,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
             <div className="tiles">
               <div className="tile on static"><span className="muted">Campaigns</span><strong>{campaigns.length}</strong></div>
               <div className="tile on static"><span className="pill pill-ok">All correct</span><strong>{correct}</strong></div>
-              <div className="tile on static"><span className="pill pill-wrong">Have wrong values</span><strong>{wrong}</strong></div>
+              <div className="tile on static"><span className="pill pill-wrong">Need fixing</span><strong>{wrong}</strong></div>
               <div className="tile on static"><span className="pill pill-error">Could not check</span><strong>{failed}</strong></div>
             </div>
             {correct > 0 && (
@@ -505,7 +510,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                       <span className="chevron" aria-hidden>{expanded ? '▾' : '▸'}</span>
                       <span className="campaign-name">
                         {campaign.name}
-                        {campaign.ribit && <span className="ribit-link">Compared with Ribit: {campaign.ribit.title}</span>}
+                        {campaign.ribit && <span className="ribit-link">{campaign.ribit.tab ? `Build sheet tab: ${campaign.ribit.tab}` : 'No build sheet tab for this Ribit campaign'}</span>}
                       </span>
                       <span className="muted small">{campaign.ok} correct{campaign.notInRibit.length ? ` · ${campaign.notInRibit.length} not in Ribit` : ''}</span>
                       <span className={verdict.className}>{verdict.label}</span>
@@ -547,13 +552,8 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                 );
               })}
             </div>
-            {status?.skipped && status.skipped.length > 0 && (
-              <p className="muted small">
-                Not checked, because Ribit has no campaign for {status.skipped.length > 1 ? 'them' : 'it'}: {status.skipped.map((entry) => entry.name).join(', ')}.
-              </p>
-            )}
             <p className="hint">
-              "Not in Ribit" means the field was not found on the Ribit campaign page, so it was not compared. Fields left blank in the sheet are not compared.
+              Ribit is the source of truth: every campaign in Ribit is checked against its build sheet tab. "Not in sheet" means Ribit has a value the sheet leaves blank; "Not in Ribit" means the field is not on the Ribit campaign page.
               To compare it anyway, link it to a field in <strong>Field mapping</strong>. <button className="link" onClick={onShowAll}>See every field in one table</button>
             </p>
           </>
