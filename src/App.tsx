@@ -300,7 +300,7 @@ function isMessageRow(row: ReportRow): boolean {
 function LongText({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   if (!text) return <span className="muted">(empty)</span>;
-  if (text.length <= 160 || open) {
+  if (text.length <= 140 || open) {
     return (
       <>
         {text}
@@ -310,8 +310,125 @@ function LongText({ text }: { text: string }) {
   }
   return (
     <>
-      {text.slice(0, 150)}… <button className="link small" onClick={() => setOpen(true)}>show all</button>
+      {text.slice(0, 130).trimEnd()}… <button className="link small" onClick={() => setOpen(true)}>show all</button>
     </>
+  );
+}
+
+type RowKind = 'fix' | 'unconfirmed' | 'correct' | 'info';
+
+/** Which filter a result belongs to. */
+function rowKind(row: ReportRow): RowKind {
+  if (row.Status === 'OK' || row.Status === 'CONFIRMED') return 'correct';
+  if (row.Status === 'NOT CONFIRMED') return 'unconfirmed';
+  if (row.Status === 'INFO') return 'info';
+  return 'fix';
+}
+
+/**
+ * Splits a note into where the value sits in Ribit ('Ribit "Campaign Details >
+ * Phone ID#"' -> "Campaign Details › Phone ID#") and the rest of the note.
+ */
+function splitNote(note: string): { where: string; text: string } {
+  const parts = note.split('; ').filter(Boolean);
+  const at = parts.findIndex((part) => /^Ribit "/.test(part));
+  if (at < 0) return { where: '', text: note };
+  const where = parts[at].replace(/^Ribit "([^"]*)".*$/, '$1').replace(/\s*>\s*/g, ' › ');
+  return { where, text: parts.filter((_, i) => i !== at).join('; ') };
+}
+
+const FILTERS: { kind: Exclude<RowKind, 'info'>; label: string }[] = [
+  { kind: 'fix', label: 'To fix' },
+  { kind: 'unconfirmed', label: 'Not confirmed' },
+  { kind: 'correct', label: 'Correct' }
+];
+
+/** One campaign's results: filter buttons, then Setup fields and Messages & offers. */
+function CampaignTables({ campaign, onChange }: { campaign: CampaignResult; onChange: () => void }) {
+  const counts = { fix: 0, unconfirmed: 0, correct: 0, info: 0 } as Record<RowKind, number>;
+  campaign.rows.forEach((row) => { counts[rowKind(row)] += 1; });
+  // What needs attention first; correct items are one click away.
+  const [shown, setShown] = useState<Set<RowKind>>(() => new Set(counts.fix || counts.unconfirmed ? ['fix', 'unconfirmed'] : ['correct']));
+  const toggle = (kind: RowKind) => {
+    const next = new Set(shown);
+    if (next.has(kind)) next.delete(kind);
+    else next.add(kind);
+    setShown(next);
+  };
+  const allShown = FILTERS.every((f) => shown.has(f.kind));
+  const visible = (row: ReportRow) => {
+    const kind = rowKind(row);
+    return kind === 'info' ? SHOW_SHEET_ONLY : shown.has(kind);
+  };
+  const groups = [
+    { title: 'Setup fields', rows: campaign.rows.filter((row) => !isMessageRow(row) && row.Status !== 'INFO') },
+    { title: 'Messages & offers', rows: campaign.rows.filter((row) => isMessageRow(row) && row.Status !== 'INFO') },
+    { title: 'Other sheet details', rows: SHOW_SHEET_ONLY ? campaign.rows.filter((row) => row.Status === 'INFO') : [] }
+  ];
+  const anyVisible = groups.some((group) => group.rows.some(visible));
+
+  return (
+    <div className="campaign-body">
+      <div className="filters" role="group" aria-label="Show results">
+        {FILTERS.map(({ kind, label }) => (
+          <button key={kind} className={`filter filter-${kind} ${shown.has(kind) ? 'on' : ''}`} aria-pressed={shown.has(kind)} disabled={!counts[kind]} onClick={() => toggle(kind)}>
+            {label} <strong>{counts[kind]}</strong>
+          </button>
+        ))}
+        <button className={`filter ${allShown ? 'on' : ''}`} aria-pressed={allShown} onClick={() => setShown(new Set(allShown ? ['fix', 'unconfirmed'] : ['fix', 'unconfirmed', 'correct']))}>
+          All <strong>{counts.fix + counts.unconfirmed + counts.correct}</strong>
+        </button>
+      </div>
+
+      {!anyVisible && <p className="muted small empty-filter">Nothing to show with these filters.</p>}
+
+      {groups.map((group) => {
+        const rows = group.rows.filter(visible);
+        if (!rows.length) return null;
+        const fix = group.rows.filter((row) => rowKind(row) === 'fix').length;
+        const unconfirmed = group.rows.filter((row) => rowKind(row) === 'unconfirmed').length;
+        return (
+          <section key={group.title} className="result-group">
+            <h3 className="group-title">
+              {group.title}
+              <span className="group-counts">
+                {fix > 0 && <span className="count count-fix">{fix} to fix</span>}
+                {unconfirmed > 0 && <span className="count count-unconfirmed">{unconfirmed} not confirmed</span>}
+                {!fix && !unconfirmed && <span className="count count-ok">all correct</span>}
+              </span>
+            </h3>
+            <table className="results">
+              <colgroup>
+                <col className="c-result" /><col className="c-item" /><col className="c-sheet" /><col className="c-ribit" /><col className="c-details" />
+              </colgroup>
+              <thead>
+                <tr><th>Result</th><th>Item</th><th>In the build sheet</th><th>In Ribit</th><th>Details</th></tr>
+              </thead>
+              <tbody>
+                {rows.map((row, i) => {
+                  const { where, text } = splitNote(row.Note);
+                  return (
+                    <tr key={i} className={`row-${rowKind(row)}`}>
+                      <td data-label="Result"><span className={statusClass(row.Status)}>{RESULT_LABEL[row.Status] ?? row.Status}</span></td>
+                      <td data-label="Item">
+                        <div className="item-name">{row.Field || '—'}</div>
+                        {where && <div className="where">Ribit: {where}</div>}
+                      </td>
+                      <td data-label="In the build sheet" className="value"><LongText text={row['Sheet value']} /></td>
+                      <td data-label="In Ribit" className="value">{row.Status === 'FIELD NOT FOUND' ? <span className="muted">not on the Ribit page</span> : <LongText text={row['Ribit value']} />}</td>
+                      <td data-label="Details" className="details">
+                        {text && <span>{text}</span>}
+                        {(row.Status === 'NOT CONFIRMED' || row.Status === 'CONFIRMED') && row['Ribit link'] && <ConfirmControl row={row} onDone={onChange} />}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
@@ -578,39 +695,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                     {expanded && campaign.ribit?.url && (
                       <p className="ribit-open"><a href={campaign.ribit.url} target="_blank" rel="noreferrer">Open this campaign in Ribit</a></p>
                     )}
-                    {expanded && [
-                      { title: 'Setup fields', rows: campaign.rows.filter((row) => row.Status !== 'INFO' && !isMessageRow(row)), info: false },
-                      { title: 'Messages & offers', rows: campaign.rows.filter((row) => row.Status !== 'INFO' && isMessageRow(row)), info: false },
-                      { title: 'Other sheet details (no matching field in Ribit, not compared)', rows: SHOW_SHEET_ONLY ? campaign.rows.filter((row) => row.Status === 'INFO') : [], info: true }
-                    ].filter((group) => group.rows.length).map((group) => {
-                      const problems = group.rows.filter((row) => row.Status !== 'OK' && row.Status !== 'INFO').length;
-                      return (
-                        <div key={group.title} className="table-wrap">
-                          <h3 className="group-title">
-                            {group.title} {!group.info && <span className={problems ? 'error-text small' : 'ok-text small'}>{problems ? `${problems} to fix` : 'all correct'}</span>}
-                          </h3>
-                          <table>
-                            <thead>
-                              <tr><th>Item</th><th>In the sheet</th><th>In Ribit</th><th>Result</th><th>Details</th></tr>
-                            </thead>
-                            <tbody>
-                              {group.rows.map((row, i) => (
-                                <tr key={i} className={row.Status === 'WRONG' || row.Status === 'ERROR' ? 'problem' : ''}>
-                                  <td>{row.Field || '—'}</td>
-                                  <td className="value"><LongText text={row['Sheet value']} /></td>
-                                  <td className="value">{row.Status === 'FIELD NOT FOUND' ? <span className="muted">—</span> : <LongText text={row['Ribit value']} />}</td>
-                                  <td><span className={statusClass(row.Status)}>{RESULT_LABEL[row.Status] ?? row.Status}</span></td>
-                                  <td className="muted small">
-                                    {row.Note}
-                                    {(row.Status === 'NOT CONFIRMED' || row.Status === 'CONFIRMED') && row['Ribit link'] && <ConfirmControl row={row} onDone={onChange} />}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      );
-                    })}
+                    {expanded && <CampaignTables campaign={campaign} onChange={onChange} />}
                   </div>
                 );
               })}
