@@ -11,8 +11,7 @@ import {
   type InspectResult,
   type ReportRow,
   type ReportStatus,
-  type Status
-} from './api';
+  type Status, type Graphic } from './api';
 
 type View = 'home' | 'report' | 'mapping';
 
@@ -235,32 +234,44 @@ function RibitLoginForm({ again, disabled, onLoggedIn }: { again: boolean; disab
   );
 }
 
-const CONFIRM_SOURCES: { value: string; label: string }[] = [
-  { value: 'dealer', label: 'The dealer sent or approved it (email, call, meeting)' },
-  { value: 'ribit', label: 'Written by the Ribit team and approved by the dealer' },
-  { value: 'template', label: "From the dealer's own template or brand guidelines" },
-  { value: 'other', label: 'Other (say where)' }
-];
+/** Rows comparing the campaign graphic (final ad image) with Ribit. */
+function isGraphicRow(row: ReportRow): boolean {
+  return /^Graphic/.test(row.Field);
+}
 
 /**
- * Confirms an item Ribit has but the build sheet does not, asking where the
- * dealer got it. The answer is saved on the server; "Undo" removes it.
+ * The campaign's final graphic: upload, preview, replace or remove it. The AI
+ * reads it on the next check and its offers, dates, name and phone are
+ * compared with Ribit's messages.
  */
-function ConfirmControl({ row, onDone }: { row: ReportRow; onDone: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [source, setSource] = useState('');
-  const [note, setNote] = useState('');
+function GraphicControl({ campaignUrl, graphic, onChange }: { campaignUrl: string; graphic?: Graphic; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const item = { campaign: row.Campaign, campaignUrl: row['Ribit link'] ?? '', field: row.Field, ribitValue: row['Ribit value'] };
+  const [message, setMessage] = useState('');
 
-  const run = async (action: () => Promise<unknown>) => {
+  const upload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
     setBusy(true);
     setError('');
     try {
-      await action();
-      setOpen(false);
-      onDone();
+      const { checking } = await api.uploadGraphic(campaignUrl, file);
+      setMessage(checking ? 'Uploaded. Checking all campaigns again now…' : 'Uploaded. It is compared on the next check.');
+      onChange();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.removeGraphic(campaignUrl);
+      setMessage('');
+      onChange();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -268,26 +279,29 @@ function ConfirmControl({ row, onDone }: { row: ReportRow; onDone: () => void })
     }
   };
 
-  if (row.Status === 'CONFIRMED') {
-    return <div><button className="link small" disabled={busy} onClick={() => run(() => api.unconfirm(item))}>Undo confirmation</button></div>;
-  }
-  if (!open) return <div><button className="button secondary small confirm-button" onClick={() => setOpen(true)}>Confirm…</button></div>;
   return (
-    <form className="confirm-form" onSubmit={(e) => { e.preventDefault(); void run(() => api.confirm({ ...item, source, note })); }}>
-      <strong>Where did the dealer get this from?</strong>
-      {CONFIRM_SOURCES.map((option) => (
-        <label key={option.value} className="confirm-option">
-          <input type="radio" name={`source-${row.Campaign}-${row.Field}`} value={option.value} checked={source === option.value} onChange={() => setSource(option.value)} />
-          {option.label}
-        </label>
-      ))}
-      <input className="input" placeholder={source === 'other' ? 'Where did it come from? (required)' : 'Note (optional), e.g. approved by email on 3 Dec'} value={note} onChange={(e) => setNote(e.target.value)} />
-      <div className="row">
-        <button className="button small" type="submit" disabled={busy || !source || (source === 'other' && !note.trim())}>{busy ? 'Saving…' : 'Confirm'}</button>
-        <button className="link small" type="button" onClick={() => setOpen(false)}>Cancel</button>
+    <div className="graphic-control">
+      {graphic && (
+        <a href={api.graphicUrl(campaignUrl, graphic.uploadedAt)} target="_blank" rel="noreferrer" className="graphic-thumb">
+          <img src={api.graphicUrl(campaignUrl, graphic.uploadedAt)} alt={`Campaign graphic: ${graphic.name}`} />
+        </a>
+      )}
+      <div className="graphic-info">
+        <strong>Campaign graphic</strong>
+        <span className="muted small">
+          {graphic ? `${graphic.name} · uploaded ${formatTime(graphic.uploadedAt)}` : 'Upload the final ad image to check its offers, dates, dealer name and phone against Ribit.'}
+        </span>
+        <div className="row">
+          <label className={`button secondary small ${busy ? 'disabled' : ''}`}>
+            {busy ? 'Working…' : graphic ? 'Replace graphic' : 'Add campaign graphic'}
+            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} disabled={busy} hidden />
+          </label>
+          {graphic && <button className="link small" disabled={busy} onClick={remove}>Remove</button>}
+        </div>
+        {message && <span className="ok-text small">{message}</span>}
+        {error && <span className="error-text small">{error}</span>}
       </div>
-      {error && <p className="error-text">{error}</p>}
-    </form>
+    </div>
   );
 }
 
@@ -347,8 +361,8 @@ const FILTERS: { kind: Exclude<RowKind, 'info'>; label: string }[] = [
 function CampaignTables({ campaign, onChange }: { campaign: CampaignResult; onChange: () => void }) {
   const counts = { fix: 0, unconfirmed: 0, correct: 0, info: 0 } as Record<RowKind, number>;
   campaign.rows.forEach((row) => { counts[rowKind(row)] += 1; });
-  // What needs attention first; correct items are one click away.
-  const [shown, setShown] = useState<Set<RowKind>>(() => new Set(counts.fix || counts.unconfirmed ? ['fix', 'unconfirmed'] : ['correct']));
+  // Everything is shown, correct items included; the filters narrow it down.
+  const [shown, setShown] = useState<Set<RowKind>>(() => new Set(['fix', 'unconfirmed', 'correct']));
   const toggle = (kind: RowKind) => {
     const next = new Set(shown);
     if (next.has(kind)) next.delete(kind);
@@ -361,8 +375,9 @@ function CampaignTables({ campaign, onChange }: { campaign: CampaignResult; onCh
     return kind === 'info' ? SHOW_SHEET_ONLY : shown.has(kind);
   };
   const groups = [
-    { title: 'Setup fields', rows: campaign.rows.filter((row) => !isMessageRow(row) && row.Status !== 'INFO') },
+    { title: 'Setup fields', rows: campaign.rows.filter((row) => !isMessageRow(row) && !isGraphicRow(row) && row.Status !== 'INFO') },
     { title: 'Messages & offers', rows: campaign.rows.filter((row) => isMessageRow(row) && row.Status !== 'INFO') },
+    { title: 'Campaign graphic', rows: campaign.rows.filter((row) => isGraphicRow(row) && row.Status !== 'INFO') },
     { title: 'Other sheet details', rows: SHOW_SHEET_ONLY ? campaign.rows.filter((row) => row.Status === 'INFO') : [] }
   ];
   const anyVisible = groups.some((group) => group.rows.some(visible));
@@ -418,7 +433,6 @@ function CampaignTables({ campaign, onChange }: { campaign: CampaignResult; onCh
                       <td data-label="In Ribit" className="value">{row.Status === 'FIELD NOT FOUND' ? <span className="muted">not on the Ribit page</span> : <LongText text={row['Ribit value']} />}</td>
                       <td data-label="Details" className="details">
                         {text && <span>{text}</span>}
-                        {(row.Status === 'NOT CONFIRMED' || row.Status === 'CONFIRMED') && row['Ribit link'] && <ConfirmControl row={row} onDone={onChange} />}
                       </td>
                     </tr>
                   );
@@ -487,7 +501,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState('');
-  const [showCorrect, setShowCorrect] = useState(false);
+  const [showCorrect, setShowCorrect] = useState(true);
 
   useEffect(() => {
     api.report().then((report) => setRows(report.rows), () => setRows([]));
@@ -694,6 +708,9 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                     </button>
                     {expanded && campaign.ribit?.url && (
                       <p className="ribit-open"><a href={campaign.ribit.url} target="_blank" rel="noreferrer">Open this campaign in Ribit</a></p>
+                    )}
+                    {expanded && campaign.ribit?.url && (
+                      <GraphicControl campaignUrl={campaign.ribit.url} graphic={status?.graphics?.[campaign.ribit.url]} onChange={onChange} />
                     )}
                     {expanded && <CampaignTables campaign={campaign} onChange={onChange} />}
                   </div>

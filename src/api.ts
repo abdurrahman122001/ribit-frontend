@@ -49,6 +49,8 @@ export interface Status {
   /** 'expired' once Ribit has ended the saved login (deployed server). */
   ribitLogin?: { state: 'ok' | 'expired' | 'unknown'; checkedAt: string | null };
   sheet: { file: string; worksheet?: string; columns: string[]; rowCount: number } | null;
+  /** Uploaded campaign graphics (final ad images), by Ribit campaign link. */
+  graphics?: Record<string, Graphic>;
   sheetError: string | null;
   sheetUpdatedAt: string | null;
   mappingProblems: string[];
@@ -105,6 +107,12 @@ export interface ReportRow {
   'Ribit value': string;
   Status: ReportStatus;
   Note: string;
+}
+
+export interface Graphic {
+  file: string;
+  name: string;
+  uploadedAt: string;
 }
 
 export class ApiError extends Error {
@@ -164,6 +172,13 @@ export const api = {
     body: xlsx,
     headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
   }),
+  uploadGraphic: (campaignUrl: string, file: File) => request<{ graphic: Graphic; checking: boolean }>(`/api/graphic?campaign=${encodeURIComponent(campaignUrl)}&name=${encodeURIComponent(file.name)}`, {
+    method: 'PUT',
+    body: file,
+    headers: { 'Content-Type': file.type || 'application/octet-stream' }
+  }),
+  removeGraphic: (campaignUrl: string) => request<{ ok: boolean }>(`/api/graphic?campaign=${encodeURIComponent(campaignUrl)}`, { method: 'DELETE' }),
+  graphicUrl: (campaignUrl: string, version: string) => `${API_URL}/api/graphic?campaign=${encodeURIComponent(campaignUrl)}&v=${encodeURIComponent(version)}`,
   inspect: (url: string) => request<InspectResult>('/api/inspect', { method: 'POST', body: JSON.stringify({ url }) }),
   check: (name?: string) => request<Job>('/api/check', { method: 'POST', body: JSON.stringify({ name }) }),
   login: () => request<Job>('/api/login', { method: 'POST', body: '{}' }),
