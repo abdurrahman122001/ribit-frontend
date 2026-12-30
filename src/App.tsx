@@ -234,16 +234,35 @@ function RibitLoginForm({ again, disabled, onLoggedIn }: { again: boolean; disab
   );
 }
 
+/** Loads Google's sign-in library once. */
+let gisLoading: Promise<void> | null = null;
+function loadGoogleSignIn(): Promise<void> {
+  gisLoading ??= new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => { gisLoading = null; reject(new Error('Google sign-in could not be loaded.')); };
+    document.head.appendChild(script);
+  });
+  return gisLoading;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+declare const google: any;
+
 /**
- * "Sign in with Google": the server reads every sheet the signed-in account
- * can open, private ones included. Google shows its own sign-in page; no
- * password reaches the checker.
+ * "Sign in with Google": the server reads the sheets this account can open,
+ * private ones included. Google shows its own sign-in; no password reaches the
+ * checker. With a full OAuth client (client secret on the server) the sign-in
+ * lasts; with only a client ID, Google grants read access for about an hour,
+ * and later checks use the latest copy of the same sheet.
  */
 function GoogleSignIn({ status, onChange }: { status: Status; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Back from Google: show the result once and tidy the address bar.
+  // Back from Google's page (full OAuth): show the result once and tidy the address bar.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get('google');
@@ -254,6 +273,38 @@ function GoogleSignIn({ status, onChange }: { status: Status; onChange: () => vo
     window.history.replaceState(null, '', window.location.pathname);
     onChange();
   }, []);
+
+  const signInInBrowser = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await loadGoogleSignIn();
+      const client = google.accounts.oauth2.initTokenClient({
+        client_id: status.googleClientId,
+        scope: 'openid email https://www.googleapis.com/auth/drive.readonly',
+        callback: async (response: { access_token?: string; error?: string; error_description?: string }) => {
+          try {
+            if (!response.access_token) throw new Error(response.error_description || response.error || 'Google sign-in was cancelled.');
+            const result = await api.googleToken(response.access_token);
+            setNotice({ ok: true, text: `Signed in as ${result.email || 'your Google account'}. ${result.checking ? 'Checking the linked sheet now…' : 'The sheet is read on the next check.'}` });
+          } catch (e) {
+            setNotice({ ok: false, text: (e as Error).message });
+          } finally {
+            setBusy(false);
+            onChange();
+          }
+        },
+        error_callback: (error: { type?: string; message?: string }) => {
+          setBusy(false);
+          setNotice({ ok: false, text: error.type === 'popup_closed' ? 'The Google window was closed before signing in.' : error.message || `Google sign-in failed (${error.type}).` });
+        }
+      });
+      client.requestAccessToken();
+    } catch (e) {
+      setBusy(false);
+      setNotice({ ok: false, text: (e as Error).message });
+    }
+  };
 
   const disconnect = async () => {
     setBusy(true);
@@ -266,26 +317,32 @@ function GoogleSignIn({ status, onChange }: { status: Status; onChange: () => vo
     }
   };
 
-  const account = status.googleAccount;
+  const lasting = status.googleAccount;
+  const browser = status.googleBrowserAccount;
+  const browserValid = Boolean(browser && Date.parse(browser.expiresAt) > Date.now());
+  const signedIn = Boolean(lasting || browserValid);
+  const ready = Boolean(status.googleOAuth || status.googleClientId);
   return (
-    <div className={`drive-panel ${account ? 'drive-ok' : ''}`}>
+    <div className={`drive-panel ${signedIn ? 'drive-ok' : ''}`}>
       <div className="drive-status">
         <strong>Google account</strong>
-        {account ? <span className="pill pill-ok">Signed in</span> : <span className="pill pill-not-confirmed">Not signed in</span>}
+        {signedIn ? <span className="pill pill-ok">Signed in</span> : <span className="pill pill-not-confirmed">Not signed in</span>}
       </div>
-      {!status.googleOAuth && (
-        <p className="small error-text">Sign in with Google is not switched on for this server yet: its Google sign-in keys (GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET) still have to be added to the backend settings.</p>
-      )}
+      {!ready && <p className="small error-text">Sign in with Google is not switched on for this server yet (GOOGLE_CLIENT_ID is not set in the backend settings).</p>}
       <p className="small">
-        {account
-          ? <>Signed in as <strong>{account.email || 'a Google account'}</strong>. Every check downloads the linked sheet with this account, private sheets included.</>
-          : 'Sign in with the Google account that can open the sheet. The checker only gets read-only access; your password goes to Google, never to the checker.'}
+        {lasting
+          ? <>Signed in as <strong>{lasting.email || 'a Google account'}</strong>. Every check downloads the linked sheet with this account, private sheets included.</>
+          : browser
+            ? browserValid
+              ? <>Signed in as <strong>{browser.email || 'a Google account'}</strong>. Checks read the live sheet until {formatTime(browser.expiresAt)}; after that they use its latest copy. Sign in again to refresh it.</>
+              : <>Last signed in as <strong>{browser.email || 'a Google account'}</strong> ({formatTime(browser.connectedAt)}). Checks use the latest copy of the sheet from then; sign in again to read the live sheet.</>
+            : 'Sign in with the Google account that can open the sheet. The checker only gets read-only access; your password goes to Google, never to the checker.'}
       </p>
       <div className="row">
         {status.googleOAuth
-          ? <a className={`button ${account ? 'secondary' : ''} small`} href={api.googleSignInUrl()}>{account ? 'Switch Google account' : 'Sign in with Google'}</a>
-          : <button className="button small" disabled>Sign in with Google</button>}
-        {account && <button className="link small" disabled={busy} onClick={disconnect}>Disconnect</button>}
+          ? <a className={`button ${lasting ? 'secondary' : ''} small`} href={api.googleSignInUrl()}>{lasting ? 'Switch Google account' : 'Sign in with Google'}</a>
+          : <button className={`button ${signedIn ? 'secondary' : ''} small`} disabled={!ready || busy} onClick={signInInBrowser}>{busy ? 'Waiting for Google…' : signedIn ? 'Sign in again' : 'Sign in with Google'}</button>}
+        {(lasting || browser) && <button className="link small" disabled={busy} onClick={disconnect}>Disconnect</button>}
       </div>
       {notice && <p className={notice.ok ? 'ok-text small' : 'error-text small'}>{notice.text}</p>}
     </div>
@@ -570,7 +627,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
   // Ribit ends idle logins; an expired login counts as logged out.
   const loginExpired = status?.ribitLogin?.state === 'expired';
   const loggedIn = Boolean(status?.sessionSavedAt) && !loginExpired;
-  const googleConnected = Boolean(status?.googleConnectedAt || status?.googleServiceAccount || status?.googleAccount);
+  const googleConnected = Boolean(status?.googleConnectedAt || status?.googleServiceAccount || status?.googleAccount || status?.googleBrowserAccount);
   // A linked sheet counts once Google is connected (it is downloaded at check
   // time); an uploaded copy counts too, and is used until Google is set up.
   const hasSheet = Boolean((status?.googleSheetUrl && googleConnected) || status?.sheet);

@@ -46,6 +46,9 @@ export interface Status {
   /** "Sign in with Google" is set up on the server, and the signed-in account. */
   googleOAuth?: boolean;
   googleAccount?: { email: string; connectedAt: string } | null;
+  /** Browser sign-in (client ID only): the client ID, and the last sign-in with its expiry. */
+  googleClientId?: string | null;
+  googleBrowserAccount?: { email: string; connectedAt: string; expiresAt: string } | null;
   googleSheetUrl: string | null;
   googleConnectedAt: string | null;
   sessionSavedAt: string | null;
@@ -185,6 +188,7 @@ export const api = {
   inspect: (url: string) => request<InspectResult>('/api/inspect', { method: 'POST', body: JSON.stringify({ url }) }),
   check: (name?: string) => request<Job>('/api/check', { method: 'POST', body: JSON.stringify({ name }) }),
   login: () => request<Job>('/api/login', { method: 'POST', body: '{}' }),
+  googleToken: (accessToken: string) => request<{ email: string; expiresAt: string; checking: boolean }>('/api/google/token', { method: 'POST', body: JSON.stringify({ accessToken }) }),
   googleDisconnect: () => request<{ ok: boolean }>('/api/google/disconnect', { method: 'POST', body: '{}' }),
   /** Google's sign-in page, opened as a page (not a request). */
   googleSignInUrl: () => `${API_URL}/api/google/auth${getToken() ? `?token=${encodeURIComponent(getToken())}` : ''}`,
