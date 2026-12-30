@@ -273,13 +273,18 @@ function GoogleSignIn({ status, onChange }: { status: Status; onChange: () => vo
         <strong>Google account</strong>
         {account ? <span className="pill pill-ok">Signed in</span> : <span className="pill pill-not-confirmed">Not signed in</span>}
       </div>
+      {!status.googleOAuth && (
+        <p className="small error-text">Sign in with Google is not switched on for this server yet: its Google sign-in keys (GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET) still have to be added to the backend settings.</p>
+      )}
       <p className="small">
         {account
           ? <>Signed in as <strong>{account.email || 'a Google account'}</strong>. Every check downloads the linked sheet with this account, private sheets included.</>
           : 'Sign in with the Google account that can open the sheet. The checker only gets read-only access; your password goes to Google, never to the checker.'}
       </p>
       <div className="row">
-        <a className={`button ${account ? 'secondary' : ''} small`} href={api.googleSignInUrl()}>{account ? 'Switch Google account' : 'Sign in with Google'}</a>
+        {status.googleOAuth
+          ? <a className={`button ${account ? 'secondary' : ''} small`} href={api.googleSignInUrl()}>{account ? 'Switch Google account' : 'Sign in with Google'}</a>
+          : <button className="button small" disabled>Sign in with Google</button>}
         {account && <button className="link small" disabled={busy} onClick={disconnect}>Disconnect</button>}
       </div>
       {notice && <p className={notice.ok ? 'ok-text small' : 'error-text small'}>{notice.text}</p>}
@@ -674,7 +679,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                     : 'Linked. Connect the Google account that can open this sheet.'}
                 </p>
                 <p className="sheet-link"><a href={status.googleSheetUrl} target="_blank" rel="noreferrer">{status.googleSheetUrl}</a></p>
-                {status.googleOAuth && <GoogleSignIn status={status} onChange={onChange} />}
+                <GoogleSignIn status={status} onChange={onChange} />
                 {status.interactiveLogin === false && !status.googleOAuth && (
                   status.googleServiceAccount ? (
                     <p className="muted small">
