@@ -234,6 +234,59 @@ function RibitLoginForm({ again, disabled, onLoggedIn }: { again: boolean; disab
   );
 }
 
+/**
+ * "Sign in with Google": the server reads every sheet the signed-in account
+ * can open, private ones included. Google shows its own sign-in page; no
+ * password reaches the checker.
+ */
+function GoogleSignIn({ status, onChange }: { status: Status; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Back from Google: show the result once and tidy the address bar.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('google');
+    if (!result) return;
+    setNotice(result === 'connected'
+      ? { ok: true, text: `Signed in as ${params.get('email') || 'your Google account'}. Checking the linked sheet now…` }
+      : { ok: false, text: params.get('message') || 'Google sign-in failed.' });
+    window.history.replaceState(null, '', window.location.pathname);
+    onChange();
+  }, []);
+
+  const disconnect = async () => {
+    setBusy(true);
+    try {
+      await api.googleDisconnect();
+      setNotice(null);
+    } finally {
+      setBusy(false);
+      onChange();
+    }
+  };
+
+  const account = status.googleAccount;
+  return (
+    <div className={`drive-panel ${account ? 'drive-ok' : ''}`}>
+      <div className="drive-status">
+        <strong>Google account</strong>
+        {account ? <span className="pill pill-ok">Signed in</span> : <span className="pill pill-not-confirmed">Not signed in</span>}
+      </div>
+      <p className="small">
+        {account
+          ? <>Signed in as <strong>{account.email || 'a Google account'}</strong>. Every check downloads the linked sheet with this account, private sheets included.</>
+          : 'Sign in with the Google account that can open the sheet. The checker only gets read-only access; your password goes to Google, never to the checker.'}
+      </p>
+      <div className="row">
+        <a className={`button ${account ? 'secondary' : ''} small`} href={api.googleSignInUrl()}>{account ? 'Switch Google account' : 'Sign in with Google'}</a>
+        {account && <button className="link small" disabled={busy} onClick={disconnect}>Disconnect</button>}
+      </div>
+      {notice && <p className={notice.ok ? 'ok-text small' : 'error-text small'}>{notice.text}</p>}
+    </div>
+  );
+}
+
 /** Rows comparing the campaign graphic (final ad image) with Ribit. */
 function isGraphicRow(row: ReportRow): boolean {
   return /^Graphic/.test(row.Field);
@@ -512,7 +565,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
   // Ribit ends idle logins; an expired login counts as logged out.
   const loginExpired = status?.ribitLogin?.state === 'expired';
   const loggedIn = Boolean(status?.sessionSavedAt) && !loginExpired;
-  const googleConnected = Boolean(status?.googleConnectedAt || status?.googleServiceAccount);
+  const googleConnected = Boolean(status?.googleConnectedAt || status?.googleServiceAccount || status?.googleAccount);
   // A linked sheet counts once Google is connected (it is downloaded at check
   // time); an uploaded copy counts too, and is used until Google is set up.
   const hasSheet = Boolean((status?.googleSheetUrl && googleConnected) || status?.sheet);
@@ -621,7 +674,8 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                     : 'Linked. Connect the Google account that can open this sheet.'}
                 </p>
                 <p className="sheet-link"><a href={status.googleSheetUrl} target="_blank" rel="noreferrer">{status.googleSheetUrl}</a></p>
-                {status.interactiveLogin === false && (
+                {status.googleOAuth && <GoogleSignIn status={status} onChange={onChange} />}
+                {status.interactiveLogin === false && !status.googleOAuth && (
                   status.googleServiceAccount ? (
                     <p className="muted small">
                       In Google Sheets, click <strong>Share</strong> and add <code>{status.googleServiceAccount}</code> as a <strong>Viewer</strong>. That is all the server needs to read it.

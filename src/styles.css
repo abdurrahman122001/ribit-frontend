@@ -197,3 +197,9 @@ table.results td.details:empty { display: none; }
 .graphic-thumb img { width: 88px; height: 88px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); display: block; }
 .graphic-info { display: grid; gap: 4px; min-width: 0; }
 .graphic-info .row { margin: 2px 0 0; }
+
+.drive-panel { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 8px 0; display: grid; gap: 6px; }
+.drive-panel.drive-ok { border-color: var(--ok-text); background: var(--ok-bg); }
+.drive-panel p { margin: 0; }
+.drive-status { display: flex; gap: 8px; align-items: center; }
+.drive-panel .row { margin: 0; }

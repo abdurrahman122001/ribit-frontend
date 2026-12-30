@@ -43,6 +43,9 @@ export interface Status {
   passwordRequired?: boolean;
   /** Google service account the sheet must be shared with (deployed server). */
   googleServiceAccount?: string | null;
+  /** "Sign in with Google" is set up on the server, and the signed-in account. */
+  googleOAuth?: boolean;
+  googleAccount?: { email: string; connectedAt: string } | null;
   googleSheetUrl: string | null;
   googleConnectedAt: string | null;
   sessionSavedAt: string | null;
@@ -182,6 +185,9 @@ export const api = {
   inspect: (url: string) => request<InspectResult>('/api/inspect', { method: 'POST', body: JSON.stringify({ url }) }),
   check: (name?: string) => request<Job>('/api/check', { method: 'POST', body: JSON.stringify({ name }) }),
   login: () => request<Job>('/api/login', { method: 'POST', body: '{}' }),
+  googleDisconnect: () => request<{ ok: boolean }>('/api/google/disconnect', { method: 'POST', body: '{}' }),
+  /** Google's sign-in page, opened as a page (not a request). */
+  googleSignInUrl: () => `${API_URL}/api/google/auth${getToken() ? `?token=${encodeURIComponent(getToken())}` : ''}`,
   confirm: (item: { campaign: string; campaignUrl: string; field: string; ribitValue: string; source: string; note: string }) =>
     request<{ confirmed: boolean }>('/api/confirm', { method: 'POST', body: JSON.stringify(item) }),
   unconfirm: (item: { campaignUrl: string; field: string; ribitValue: string }) =>
