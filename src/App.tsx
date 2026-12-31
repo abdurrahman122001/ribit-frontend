@@ -98,17 +98,7 @@ export default function App() {
           <strong>Your Ribit login has expired.</strong> Click <strong>Log in to Ribit</strong> below; the check runs again when you are in.
         </div>
       )}
-      {job && !job.running && job.error && !job.loginExpired && !job.googleSignIn && <div className="banner error">{job.kind === 'login' ? 'Login' : job.kind === 'google' ? 'Google sign-in' : job.kind === 'check' ? 'The check' : 'Inspect'} failed: {job.error}</div>}
-      {job && !job.running && job.googleSignIn && (
-        <div className="banner error">
-          <strong>Google sign-in needed.</strong> {job.error}
-        </div>
-      )}
-      {job?.running && job.kind === 'google' && (
-        <div className="banner info">
-          <strong>A browser window has opened.</strong> Sign in to Google there with an account that can open the sheet. It closes by itself once the sheet shows, and every campaign is then checked.
-        </div>
-      )}
+      {job && !job.running && job.error && !job.loginExpired && <div className="banner error">{job.kind === 'login' ? 'Login' : job.kind === 'check' ? 'The check' : 'Inspect'} failed: {job.error}</div>}
       {job?.running && job.kind === 'login' && (
         <div className="banner info">
           <strong>A browser window has opened.</strong> Log in to Ribit there. It closes by itself when you are in, and every campaign is then checked automatically.
@@ -231,121 +221,6 @@ function RibitLoginForm({ again, disabled, onLoggedIn }: { again: boolean; disab
       {message && <p className="muted small">{message}</p>}
       <p className="muted small">Your password is only used to log in to Ribit; it is not saved.</p>
     </form>
-  );
-}
-
-/** Loads Google's sign-in library once. */
-let gisLoading: Promise<void> | null = null;
-function loadGoogleSignIn(): Promise<void> {
-  gisLoading ??= new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => { gisLoading = null; reject(new Error('Google sign-in could not be loaded.')); };
-    document.head.appendChild(script);
-  });
-  return gisLoading;
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-declare const google: any;
-
-/**
- * "Sign in with Google": the server reads the sheets this account can open,
- * private ones included. Google shows its own sign-in; no password reaches the
- * checker. With a full OAuth client (client secret on the server) the sign-in
- * lasts; with only a client ID, Google grants read access for about an hour,
- * and later checks use the latest copy of the same sheet.
- */
-function GoogleSignIn({ status, onChange }: { status: Status; onChange: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-
-  // Back from Google's page (full OAuth): show the result once and tidy the address bar.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const result = params.get('google');
-    if (!result) return;
-    setNotice(result === 'connected'
-      ? { ok: true, text: `Signed in as ${params.get('email') || 'your Google account'}. Checking the linked sheet now…` }
-      : { ok: false, text: params.get('message') || 'Google sign-in failed.' });
-    window.history.replaceState(null, '', window.location.pathname);
-    onChange();
-  }, []);
-
-  const signInInBrowser = async () => {
-    setBusy(true);
-    setNotice(null);
-    try {
-      await loadGoogleSignIn();
-      const client = google.accounts.oauth2.initTokenClient({
-        client_id: status.googleClientId,
-        scope: 'openid email https://www.googleapis.com/auth/drive.readonly',
-        callback: async (response: { access_token?: string; error?: string; error_description?: string }) => {
-          try {
-            if (!response.access_token) throw new Error(response.error_description || response.error || 'Google sign-in was cancelled.');
-            const result = await api.googleToken(response.access_token);
-            setNotice({ ok: true, text: `Signed in as ${result.email || 'your Google account'}. ${result.checking ? 'Checking the linked sheet now…' : 'The sheet is read on the next check.'}` });
-          } catch (e) {
-            setNotice({ ok: false, text: (e as Error).message });
-          } finally {
-            setBusy(false);
-            onChange();
-          }
-        },
-        error_callback: (error: { type?: string; message?: string }) => {
-          setBusy(false);
-          setNotice({ ok: false, text: error.type === 'popup_closed' ? 'The Google window was closed before signing in.' : error.message || `Google sign-in failed (${error.type}).` });
-        }
-      });
-      client.requestAccessToken();
-    } catch (e) {
-      setBusy(false);
-      setNotice({ ok: false, text: (e as Error).message });
-    }
-  };
-
-  const disconnect = async () => {
-    setBusy(true);
-    try {
-      await api.googleDisconnect();
-      setNotice(null);
-    } finally {
-      setBusy(false);
-      onChange();
-    }
-  };
-
-  const lasting = status.googleAccount;
-  const browser = status.googleBrowserAccount;
-  const browserValid = Boolean(browser && Date.parse(browser.expiresAt) > Date.now());
-  const signedIn = Boolean(lasting || browserValid);
-  const ready = Boolean(status.googleOAuth || status.googleClientId);
-  return (
-    <div className={`drive-panel ${signedIn ? 'drive-ok' : ''}`}>
-      <div className="drive-status">
-        <strong>Google account</strong>
-        {signedIn ? <span className="pill pill-ok">Signed in</span> : <span className="pill pill-not-confirmed">Not signed in</span>}
-      </div>
-      {!ready && <p className="small error-text">Sign in with Google is not switched on for this server yet (GOOGLE_CLIENT_ID is not set in the backend settings).</p>}
-      <p className="small">
-        {lasting
-          ? <>Signed in as <strong>{lasting.email || 'a Google account'}</strong>. Every check downloads the linked sheet with this account, private sheets included.</>
-          : browser
-            ? browserValid
-              ? <>Signed in as <strong>{browser.email || 'a Google account'}</strong>. Checks read the live sheet until {formatTime(browser.expiresAt)}; after that they use its latest copy. Sign in again to refresh it.</>
-              : <>Last signed in as <strong>{browser.email || 'a Google account'}</strong> ({formatTime(browser.connectedAt)}). Checks use the latest copy of the sheet from then; sign in again to read the live sheet.</>
-            : 'Sign in with the Google account that can open the sheet. The checker only gets read-only access; your password goes to Google, never to the checker.'}
-      </p>
-      <div className="row">
-        {status.googleOAuth
-          ? <a className={`button ${lasting ? 'secondary' : ''} small`} href={api.googleSignInUrl()}>{lasting ? 'Switch Google account' : 'Sign in with Google'}</a>
-          : <button className={`button ${signedIn ? 'secondary' : ''} small`} disabled={!ready || busy} onClick={signInInBrowser}>{busy ? 'Waiting for Google…' : signedIn ? 'Sign in again' : 'Sign in with Google'}</button>}
-        {(lasting || browser) && <button className="link small" disabled={busy} onClick={disconnect}>Disconnect</button>}
-      </div>
-      {notice && <p className={notice.ok ? 'ok-text small' : 'error-text small'}>{notice.text}</p>}
-    </div>
   );
 }
 
@@ -627,34 +502,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
   // Ribit ends idle logins; an expired login counts as logged out.
   const loginExpired = status?.ribitLogin?.state === 'expired';
   const loggedIn = Boolean(status?.sessionSavedAt) && !loginExpired;
-  const googleConnected = Boolean(status?.googleConnectedAt || status?.googleServiceAccount || status?.googleAccount || status?.googleBrowserAccount);
-  // A linked sheet counts once Google is connected (it is downloaded at check
-  // time); an uploaded copy counts too, and is used until Google is set up.
-  const hasSheet = Boolean((status?.googleSheetUrl && googleConnected) || status?.sheet);
-  const [sheetLink, setSheetLink] = useState('');
-  const [editingLink, setEditingLink] = useState(false);
-
-  const saveLink = async () => {
-    setMessage('');
-    try {
-      const result = await api.saveGoogleSheet(sheetLink.trim());
-      setEditingLink(false);
-      setMessage(result.checking ? 'Link saved. Checking every campaign now…' : googleConnected ? 'Link saved.' : 'Link saved. Now click "Connect Google account".');
-      onChange();
-    } catch (error) {
-      setMessage((error as Error).message);
-    }
-  };
-
-  const connectGoogle = async () => {
-    setMessage('');
-    try {
-      await api.connectGoogle();
-      onChange();
-    } catch (error) {
-      setMessage((error as Error).message);
-    }
-  };
+  const hasSheet = Boolean(status?.sheet);
 
   const login = async () => {
     setMessage('');
@@ -727,45 +575,14 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
         <div className={`card setup-card ${hasSheet ? 'done' : ''}`}>
           <span className="step-mark" aria-hidden>{hasSheet ? '✓' : '2'}</span>
           <div className="grow">
-            <h2>Google Sheet</h2>
-            {status?.googleSheetUrl ? (
-              <>
-                <p className="muted">
-                  {googleConnected
-                    ? `Linked. The latest version is downloaded before every check${status.sheet ? ` (last copy: ${status.sheet.rowCount} campaigns, ${formatTime(status.sheetUpdatedAt)})` : ''}.`
-                    : 'Linked. Connect the Google account that can open this sheet.'}
-                </p>
-                <p className="sheet-link"><a href={status.googleSheetUrl} target="_blank" rel="noreferrer">{status.googleSheetUrl}</a></p>
-                <GoogleSignIn status={status} onChange={onChange} />
-                {status.interactiveLogin === false && !status.googleOAuth && (
-                  status.googleServiceAccount ? (
-                    <p className="muted small">
-                      In Google Sheets, click <strong>Share</strong> and add <code>{status.googleServiceAccount}</code> as a <strong>Viewer</strong>. That is all the server needs to read it.
-                    </p>
-                  ) : !googleConnected && (
-                    <p className="muted small">Google access is not set up on the server yet, so the sheet cannot be read from the link. Until it is, upload the .xlsx below.</p>
-                  )
-                )}
-                <div className="row">
-                  {status.interactiveLogin !== false && (
-                    <button className={googleConnected ? 'button secondary' : 'button'} disabled={busy} onClick={connectGoogle}>
-                      {googleConnected ? 'Reconnect Google account' : 'Connect Google account'}
-                    </button>
-                  )}
-                  <button className="link" disabled={busy} onClick={() => { setSheetLink(status.googleSheetUrl ?? ''); setEditingLink(true); }}>Change link</button>
-                </div>
-              </>
-            ) : (
-              <p className="muted">Paste the link to your Google Sheet. It is downloaded fresh before every check, so you never upload it again.</p>
-            )}
-            {(!status?.googleSheetUrl || editingLink) && (
-              <div className="row">
-                <input className="input grow" placeholder="https://docs.google.com/spreadsheets/d/…" value={sheetLink} onChange={(e) => setSheetLink(e.target.value)} />
-                <button className="button" disabled={busy || !sheetLink.trim()} onClick={saveLink}>Save link</button>
-              </div>
-            )}
-            <label className={`link small ${busy ? 'disabled' : ''}`}>
-              Or upload an .xlsx file instead
+            <h2>Build sheet</h2>
+            <p className="muted">
+              {status?.sheet
+                ? `In use: ${status.sheet.rowCount} campaign tabs, uploaded ${formatTime(status.sheetUpdatedAt)}. Every check uses this file; upload the new version when the sheet changes.`
+                : 'Upload the dealer\'s build sheet. In Google Sheets choose File > Download > Microsoft Excel (.xlsx).'}
+            </p>
+            <label className={`button ${status?.sheet ? 'secondary' : ''} ${busy ? 'disabled' : ''}`}>
+              {status?.sheet ? 'Upload a new .xlsx' : 'Upload the .xlsx'}
               <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={upload} disabled={busy} hidden />
             </label>
           </div>
@@ -785,7 +602,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
         {!campaigns.length && (
           <p className="muted">
             {!loggedIn || !hasSheet
-              ? 'Link your Google Sheet and log in to Ribit. Every campaign is then checked automatically.'
+              ? 'Upload the build sheet (.xlsx) and log in to Ribit. Every campaign is then checked automatically.'
               : busy ? 'Checking…' : 'No results yet. Click "Check all campaigns again".'}
           </p>
         )}

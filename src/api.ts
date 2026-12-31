@@ -41,16 +41,6 @@ export interface Status {
   interactiveLogin: boolean;
   /** True when the server asks for an app password. */
   passwordRequired?: boolean;
-  /** Google service account the sheet must be shared with (deployed server). */
-  googleServiceAccount?: string | null;
-  /** "Sign in with Google" is set up on the server, and the signed-in account. */
-  googleOAuth?: boolean;
-  googleAccount?: { email: string; connectedAt: string } | null;
-  /** Browser sign-in (client ID only): the client ID, and the last sign-in with its expiry. */
-  googleClientId?: string | null;
-  googleBrowserAccount?: { email: string; connectedAt: string; expiresAt: string } | null;
-  googleSheetUrl: string | null;
-  googleConnectedAt: string | null;
   sessionSavedAt: string | null;
   /** 'expired' once Ribit has ended the saved login (deployed server). */
   ribitLogin?: { state: 'ok' | 'expired' | 'unknown'; checkedAt: string | null };
@@ -188,16 +178,10 @@ export const api = {
   inspect: (url: string) => request<InspectResult>('/api/inspect', { method: 'POST', body: JSON.stringify({ url }) }),
   check: (name?: string) => request<Job>('/api/check', { method: 'POST', body: JSON.stringify({ name }) }),
   login: () => request<Job>('/api/login', { method: 'POST', body: '{}' }),
-  googleToken: (accessToken: string) => request<{ email: string; expiresAt: string; checking: boolean }>('/api/google/token', { method: 'POST', body: JSON.stringify({ accessToken }) }),
-  googleDisconnect: () => request<{ ok: boolean }>('/api/google/disconnect', { method: 'POST', body: '{}' }),
-  /** Google's sign-in page, opened as a page (not a request). */
-  googleSignInUrl: () => `${API_URL}/api/google/auth${getToken() ? `?token=${encodeURIComponent(getToken())}` : ''}`,
   confirm: (item: { campaign: string; campaignUrl: string; field: string; ribitValue: string; source: string; note: string }) =>
     request<{ confirmed: boolean }>('/api/confirm', { method: 'POST', body: JSON.stringify(item) }),
   unconfirm: (item: { campaignUrl: string; field: string; ribitValue: string }) =>
     request<{ confirmed: boolean }>('/api/unconfirm', { method: 'POST', body: JSON.stringify(item) }),
   ribitLogin: (email: string, password: string) => request<{ status: 'logged-in' | 'needs-code'; message?: string; checking?: boolean }>('/api/ribit-login', { method: 'POST', body: JSON.stringify({ email, password }) }),
-  ribitCode: (code: string) => request<{ status: 'logged-in' | 'needs-code'; message?: string; checking?: boolean }>('/api/ribit-login/code', { method: 'POST', body: JSON.stringify({ code }) }),
-  saveGoogleSheet: (url: string) => request<{ googleSheetUrl: string | null; checking: boolean }>('/api/google-sheet', { method: 'PUT', body: JSON.stringify({ url }) }),
-  connectGoogle: () => request<Job>('/api/google-connect', { method: 'POST', body: '{}' })
+  ribitCode: (code: string) => request<{ status: 'logged-in' | 'needs-code'; message?: string; checking?: boolean }>('/api/ribit-login/code', { method: 'POST', body: JSON.stringify({ code }) })
 };
