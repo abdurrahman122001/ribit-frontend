@@ -440,6 +440,8 @@ interface CampaignResult {
   name: string;
   /** The build sheet tab this Ribit campaign was compared with, and the campaign's Ribit link. */
   ribit?: { tab: string; url: string };
+  /** The uploaded build sheet (dealer) it belongs to: its results tab. */
+  sheet: string;
   /** Items Ribit has that the build sheet does not: not confirmed yet. */
   notConfirmed: number;
   rows: ReportRow[];
@@ -454,7 +456,7 @@ function groupByCampaign(rows: ReportRow[]): CampaignResult[] {
   for (const row of rows) {
     let result = byName.get(row.Campaign);
     if (!result) {
-      result = { name: row.Campaign, rows: [], wrong: 0, ok: 0, notInRibit: [], errors: [], notConfirmed: 0 };
+      result = { name: row.Campaign, sheet: row['Build sheet'] ?? '', rows: [], wrong: 0, ok: 0, notInRibit: [], errors: [], notConfirmed: 0 };
       byName.set(row.Campaign, result);
     }
     if (!result.ribit && (row['Sheet tab'] !== undefined || row['Ribit link'])) result.ribit = { tab: row['Sheet tab'] ?? '', url: row['Ribit link'] ?? '' };
@@ -492,6 +494,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState('');
   const [showCorrect, setShowCorrect] = useState(true);
+  const [sheetTab, setSheetTab] = useState('');
 
   useEffect(() => {
     api.report().then((report) => setRows(report.rows), () => setRows([]));
@@ -524,14 +527,37 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
     }
   };
 
+  // Several files at once: each is its own build sheet (the same dealer's
+  // replaces its old one); one check runs after the last upload.
   const upload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const files = [...(event.target.files ?? [])];
     event.target.value = '';
-    if (!file) return;
+    if (!files.length) return;
+    setMessage('');
+    const done: string[] = [];
+    const failed: string[] = [];
+    let checking = false;
+    for (const [i, file] of files.entries()) {
+      try {
+        const result = await api.uploadSheet(file, i === files.length - 1);
+        done.push(`${result.sheet.dealer || file.name} (${result.rowCount} tabs${result.replaced ? ', replaced the old version' : ''})`);
+        checking = result.checking;
+      } catch (error) {
+        failed.push(`${file.name}: ${(error as Error).message}`);
+      }
+    }
+    setMessage([
+      done.length ? `Saved: ${done.join('; ')}.${checking ? ' Checking every campaign now…' : loggedIn ? '' : ' Now log in to Ribit to check them.'}` : '',
+      failed.length ? `Not saved: ${failed.join('; ')}` : ''
+    ].filter(Boolean).join(' '));
+    onChange();
+  };
+
+  const removeSheet = async (id: string, dealer: string) => {
     setMessage('');
     try {
-      const result = await api.uploadSheet(await file.arrayBuffer());
-      setMessage(`Sheet saved: ${result.rowCount} campaigns.${result.checking ? ' Checking them now…' : loggedIn ? '' : ' Now log in to Ribit to check them.'}`);
+      await api.removeSheet(id);
+      setMessage(`Removed the ${dealer} build sheet.`);
       onChange();
     } catch (error) {
       setMessage((error as Error).message);
@@ -545,11 +571,15 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
     setOpen(next);
   };
 
-  const correct = campaigns.filter((c) => verdictOf(c).label === 'All correct').length;
-  const wrong = campaigns.filter((c) => !c.errors.length && c.wrong).length;
-  const unconfirmed = campaigns.filter((c) => !c.errors.length && c.notConfirmed).length;
-  const failed = campaigns.filter((c) => c.errors.length).length;
-  const shown = showCorrect ? campaigns : campaigns.filter((c) => verdictOf(c).label !== 'All correct');
+  // One results tab per uploaded build sheet (dealer).
+  const sheetTabs = [...new Set(campaigns.map((c) => c.sheet).filter(Boolean))];
+  const activeSheet = sheetTabs.includes(sheetTab) ? sheetTab : sheetTabs[0] ?? '';
+  const inSheet = sheetTabs.length ? campaigns.filter((c) => c.sheet === activeSheet) : campaigns;
+  const correct = inSheet.filter((c) => verdictOf(c).label === 'All correct').length;
+  const wrong = inSheet.filter((c) => !c.errors.length && c.wrong).length;
+  const unconfirmed = inSheet.filter((c) => !c.errors.length && c.notConfirmed).length;
+  const failed = inSheet.filter((c) => c.errors.length).length;
+  const shown = showCorrect ? inSheet : inSheet.filter((c) => verdictOf(c).label !== 'All correct');
 
   return (
     <>
@@ -575,15 +605,26 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
         <div className={`card setup-card ${hasSheet ? 'done' : ''}`}>
           <span className="step-mark" aria-hidden>{hasSheet ? '✓' : '2'}</span>
           <div className="grow">
-            <h2>Build sheet</h2>
+            <h2>Build sheets</h2>
             <p className="muted">
-              {status?.sheet
-                ? `In use: ${status.sheet.rowCount} campaign tabs, uploaded ${formatTime(status.sheetUpdatedAt)}. Every check uses this file; upload the new version when the sheet changes.`
-                : 'Upload the dealer\'s build sheet. In Google Sheets choose File > Download > Microsoft Excel (.xlsx).'}
+              {status?.sheets?.length
+                ? 'Every check uses these sheets, one per dealer. Upload a dealer\'s new version to replace it, or another dealer\'s sheet to add it.'
+                : 'Upload the dealers\' build sheets (you can pick several). In Google Sheets choose File > Download > Microsoft Excel (.xlsx).'}
             </p>
-            <label className={`button ${status?.sheet ? 'secondary' : ''} ${busy ? 'disabled' : ''}`}>
-              {status?.sheet ? 'Upload a new .xlsx' : 'Upload the .xlsx'}
-              <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={upload} disabled={busy} hidden />
+            {Boolean(status?.sheets?.length) && (
+              <ul className="sheet-list">
+                {status!.sheets!.map((sheet) => (
+                  <li key={sheet.id}>
+                    <strong>{sheet.dealer || sheet.name}</strong>
+                    <span className="muted small"> · {sheet.tabs} campaign tabs · {sheet.name} · uploaded {formatTime(sheet.uploadedAt)}</span>
+                    <button className="link small" disabled={busy} onClick={() => removeSheet(sheet.id, sheet.dealer || sheet.name)}>Remove</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <label className={`button ${status?.sheets?.length ? 'secondary' : ''} ${busy ? 'disabled' : ''}`}>
+              {status?.sheets?.length ? 'Upload .xlsx files' : 'Upload the .xlsx files'}
+              <input type="file" multiple accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={upload} disabled={busy} hidden />
             </label>
           </div>
         </div>
@@ -609,8 +650,21 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
 
         {campaigns.length > 0 && (
           <>
+            {sheetTabs.length > 0 && (
+              <div className="sheet-tabs" role="tablist" aria-label="Build sheets">
+                {sheetTabs.map((name) => {
+                  const inTab = campaigns.filter((c) => c.sheet === name);
+                  const issues = inTab.filter((c) => c.errors.length || c.wrong).length;
+                  return (
+                    <button key={name} role="tab" aria-selected={name === activeSheet} className={`sheet-tab ${name === activeSheet ? 'on' : ''}`} onClick={() => setSheetTab(name)}>
+                      {name} <span className="muted small">{inTab.length} campaigns{issues ? ` · ${issues} need fixing` : ''}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="tiles">
-              <div className="tile on static"><span className="muted">Campaigns</span><strong>{campaigns.length}</strong></div>
+              <div className="tile on static"><span className="muted">Campaigns</span><strong>{inSheet.length}</strong></div>
               <div className="tile on static"><span className="pill pill-ok">All correct</span><strong>{correct}</strong></div>
               <div className="tile on static"><span className="pill pill-wrong">Need fixing</span><strong>{wrong}</strong></div>
               <div className="tile on static"><span className="pill pill-not-confirmed">Not confirmed yet</span><strong>{unconfirmed}</strong></div>

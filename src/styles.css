@@ -203,3 +203,9 @@ table.results td.details:empty { display: none; }
 .drive-panel p { margin: 0; }
 .drive-status { display: flex; gap: 8px; align-items: center; }
 .drive-panel .row { margin: 0; }
+
+.sheet-list { list-style: none; padding: 0; margin: 6px 0 10px; display: grid; gap: 4px; }
+.sheet-list li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.sheet-tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--border); margin: 4px 0 12px; }
+.sheet-tab { border: 1px solid var(--border); border-bottom: none; background: var(--bg); border-radius: 8px 8px 0 0; padding: 8px 12px; cursor: pointer; font: inherit; color: inherit; margin-bottom: -1px; }
+.sheet-tab.on { background: var(--surface); font-weight: 600; border-bottom: 1px solid var(--surface); }

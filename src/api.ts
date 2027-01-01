@@ -45,6 +45,8 @@ export interface Status {
   /** 'expired' once Ribit has ended the saved login (deployed server). */
   ribitLogin?: { state: 'ok' | 'expired' | 'unknown'; checkedAt: string | null };
   sheet: { file: string; worksheet?: string; columns: string[]; rowCount: number } | null;
+  /** The uploaded build sheets, one per dealer (a results tab each). */
+  sheets?: BuildSheet[];
   /** Uploaded campaign graphics (final ad images), by Ribit campaign link. */
   graphics?: Record<string, Graphic>;
   sheetError: string | null;
@@ -97,12 +99,22 @@ export interface ReportRow {
   Campaign: string;
   /** Build sheets: the tab the Ribit campaign was compared with, and the campaign's Ribit link. */
   'Sheet tab'?: string;
+  /** The uploaded build sheet (dealer) the campaign belongs to. */
+  'Build sheet'?: string;
   'Ribit link'?: string;
   Field: string;
   'Sheet value': string;
   'Ribit value': string;
   Status: ReportStatus;
   Note: string;
+}
+
+export interface BuildSheet {
+  id: string;
+  name: string;
+  dealer: string;
+  tabs: number;
+  uploadedAt: string;
 }
 
 export interface Graphic {
@@ -163,11 +175,13 @@ export const api = {
   report: () => request<{ rows: ReportRow[]; updatedAt: string | null }>('/api/report'),
   mapping: () => request<{ config: Config; problems: string[] }>('/api/mapping'),
   saveMapping: (config: Config) => request<{ config: Config }>('/api/mapping', { method: 'PUT', body: JSON.stringify(config) }),
-  uploadSheet: (xlsx: ArrayBuffer) => request<{ worksheet?: string; columns: string[]; rowCount: number; checking: boolean }>('/api/sheet', {
+  /** Adds a build sheet (or replaces the same dealer's); `check` starts a check afterwards. */
+  uploadSheet: (file: File, check = true) => request<{ sheet: BuildSheet; replaced: boolean; rowCount: number; checking: boolean }>(`/api/sheet?name=${encodeURIComponent(file.name)}${check ? '' : '&check=0'}`, {
     method: 'PUT',
-    body: xlsx,
+    body: file,
     headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
   }),
+  removeSheet: (id: string) => request<{ ok: boolean; checking: boolean }>(`/api/sheet?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
   uploadGraphic: (campaignUrl: string, file: File) => request<{ graphic: Graphic; checking: boolean }>(`/api/graphic?campaign=${encodeURIComponent(campaignUrl)}&name=${encodeURIComponent(file.name)}`, {
     method: 'PUT',
     body: file,
