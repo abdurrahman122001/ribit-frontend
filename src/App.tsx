@@ -442,6 +442,12 @@ interface CampaignResult {
   ribit?: { tab: string; url: string };
   /** The uploaded build sheet (dealer) it belongs to: its results tab. */
   sheet: string;
+  /**
+   * Where the campaign stands in the build sheet when it could not be
+   * compared (no tab or workflow row for it, or several). Shown in the
+   * campaign's header: it is the campaign's source, not a checked item.
+   */
+  sourceProblem?: { status: ReportStatus; note: string };
   /** Items Ribit has that the build sheet does not: not confirmed yet. */
   notConfirmed: number;
   rows: ReportRow[];
@@ -460,6 +466,10 @@ function groupByCampaign(rows: ReportRow[]): CampaignResult[] {
       byName.set(row.Campaign, result);
     }
     if (!result.ribit && (row['Sheet tab'] !== undefined || row['Ribit link'])) result.ribit = { tab: row['Sheet tab'] ?? '', url: row['Ribit link'] ?? '' };
+    if (row.Field === 'Build sheet tab') {
+      result.sourceProblem = { status: row.Status, note: row.Status === 'ERROR' ? `Several build sheet tabs match: ${row['Sheet value']}` : 'Not in the build sheet: no tab or Widget/Leadsync row matches this Ribit campaign, so nothing was compared.' };
+      continue;
+    }
     result.rows.push(row);
     if (row.Status === 'WRONG') result.wrong += 1;
     if (row.Status === 'OK' || row.Status === 'CONFIRMED') result.ok += 1;
@@ -471,6 +481,8 @@ function groupByCampaign(rows: ReportRow[]): CampaignResult[] {
 }
 
 function verdictOf(result: CampaignResult): { label: string; className: string } {
+  if (result.sourceProblem?.status === 'ERROR') return { label: 'Could not check', className: 'verdict verdict-error' };
+  if (result.sourceProblem && !result.rows.length) return { label: 'Not in the build sheet', className: 'verdict verdict-missing' };
   if (result.errors.length) return { label: 'Could not check', className: 'verdict verdict-error' };
   if (result.wrong) return { label: `${result.wrong} to fix`, className: 'verdict verdict-wrong' };
   // Not wrong, but the sheet cannot confirm it: someone has to say where it came from.
@@ -688,7 +700,7 @@ function HomeView({ status, onChange, onShowAll }: { status: Status | null; onCh
                       <span className="chevron" aria-hidden>{expanded ? '▾' : '▸'}</span>
                       <span className="campaign-name">
                         {campaign.name}
-                        {campaign.ribit && <span className="ribit-link">{campaign.ribit.tab ? `Build sheet tab: ${campaign.ribit.tab}` : 'No build sheet tab for this Ribit campaign'}</span>}
+                        {campaign.ribit && <span className="ribit-link">{campaign.ribit.tab ? `Source in the build sheet: ${campaign.ribit.tab}` : campaign.sourceProblem?.note ?? 'Not in the build sheet'}</span>}
                       </span>
                       <span className="muted small">{campaign.ok} correct{campaign.notInRibit.length ? ` · ${campaign.notInRibit.length} not in Ribit` : ''}</span>
                       <span className={verdict.className}>{verdict.label}</span>
